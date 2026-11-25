@@ -40,7 +40,8 @@ struct PostgresProgram {
     program_name: String,
     interval_period: Option<serde_json::Value>,
     program_descriptions: Option<serde_json::Value>,
-    payload_descriptors: Option<serde_json::Value>,
+    event_payload_descriptors: Option<serde_json::Value>,
+    report_payload_descriptors: Option<serde_json::Value>,
     attributes: Option<serde_json::Value>,
     targets: Vec<Target>,
     nested_targets: Option<serde_json::Value>,
@@ -73,13 +74,24 @@ impl TryFrom<PostgresProgram> for Program {
                 })
                 .map_err(AppError::SerdeJsonInternalServerError)?,
         };
-        let payload_descriptors = match value.payload_descriptors {
+        let event_payload_descriptors = match value.event_payload_descriptors {
             None => None,
             Some(t) => serde_json::from_value(t)
                 .inspect_err(|err| {
                     error!(
                         ?err,
-                        "Failed to deserialize JSON from DB to `Vec<PayloadDescriptor>`"
+                        "Failed to deserialize JSON from DB to `Vec<EventPayloadDescriptor>`"
+                    )
+                })
+                .map_err(AppError::SerdeJsonInternalServerError)?,
+        };
+        let report_payload_descriptors = match value.report_payload_descriptors {
+            None => None,
+            Some(t) => serde_json::from_value(t)
+                .inspect_err(|err| {
+                    error!(
+                        ?err,
+                        "Failed to deserialize JSON from DB to `Vec<ReportPayloadDescriptor>`"
                     )
                 })
                 .map_err(AppError::SerdeJsonInternalServerError)?,
@@ -117,7 +129,8 @@ impl TryFrom<PostgresProgram> for Program {
                 program_name: value.program_name,
                 interval_period,
                 program_descriptions,
-                payload_descriptors,
+                event_payload_descriptors,
+                report_payload_descriptors,
                 attributes,
                 targets: value.targets,
                 nested_targets,
@@ -151,7 +164,8 @@ impl Crud for PgProgramStorage {
                 program_name,
                 interval_period,
                 program_descriptions,
-                payload_descriptors,
+                event_payload_descriptors,
+                report_payload_descriptors,
                 targets,
                 attributes,
                 nested_targets)
@@ -159,14 +173,15 @@ impl Crud for PgProgramStorage {
                 gen_random_uuid (),
                 now(),
                 now(),
-                $1, $2, $3, $4, $5, $6, $7)
+                $1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING id,
                 created_date_time,
                 modification_date_time,
                 program_name,
                 interval_period,
                 program_descriptions,
-                payload_descriptors,
+                event_payload_descriptors,
+                report_payload_descriptors,
                 targets AS "targets:Vec<Target>",
                 attributes,
                 nested_targets
@@ -174,7 +189,8 @@ impl Crud for PgProgramStorage {
             new.program_name,
             to_json_value(new.interval_period)?,
             to_json_value(new.program_descriptions)?,
-            to_json_value(new.payload_descriptors)?,
+            to_json_value(new.event_payload_descriptors)?,
+            to_json_value(new.report_payload_descriptors)?,
             new.targets.as_slice() as &[Target],
             to_json_value(new.attributes)?,
             to_json_value(new.nested_targets)?
@@ -226,10 +242,11 @@ impl Crud for PgProgramStorage {
                 program_name = $2,
                 interval_period = $3,
                 program_descriptions = $4,
-                payload_descriptors = $5,
-                targets = $6,
-                attributes = $7,
-                nested_targets = $8
+                event_payload_descriptors = $5,
+                report_payload_descriptors = $6,
+                targets = $7,
+                attributes = $8,
+                nested_targets = $9
             WHERE id = $1
             RETURNING p.id,
                    p.created_date_time,
@@ -237,7 +254,8 @@ impl Crud for PgProgramStorage {
                    p.program_name,
                    p.interval_period,
                    p.program_descriptions,
-                   p.payload_descriptors,
+                   p.event_payload_descriptors,
+                   p.report_payload_descriptors,
                    p.targets as "targets:Vec<Target>",
                    p.attributes,
                    p.nested_targets
@@ -246,7 +264,8 @@ impl Crud for PgProgramStorage {
             new.program_name,
             to_json_value(new.interval_period)?,
             to_json_value(new.program_descriptions)?,
-            to_json_value(new.payload_descriptors)?,
+            to_json_value(new.event_payload_descriptors)?,
+            to_json_value(new.report_payload_descriptors)?,
             new.targets.as_slice() as _,
             to_json_value(new.attributes)?,
             to_json_value(new.nested_targets)?
@@ -280,7 +299,8 @@ impl Crud for PgProgramStorage {
                    p.program_name,
                    p.interval_period,
                    p.program_descriptions,
-                   p.payload_descriptors,
+                   p.event_payload_descriptors,
+                   p.report_payload_descriptors,
                    p.targets as  "targets:Vec<Target>",
                    p.attributes,
                    p.nested_targets
@@ -329,7 +349,8 @@ impl PgProgramStorage {
                    p.program_name,
                    p.interval_period,
                    p.program_descriptions,
-                   p.payload_descriptors,
+                   p.event_payload_descriptors,
+                   p.report_payload_descriptors,
                    p.targets AS "targets:Vec<Target>",
                    p.attributes,
                    p.nested_targets
@@ -410,7 +431,8 @@ impl PgProgramStorage {
                    p.program_name,
                    p.interval_period,
                    p.program_descriptions,
-                   p.payload_descriptors,
+                   p.event_payload_descriptors,
+                   p.report_payload_descriptors,
                    p.targets AS "targets:Vec<Target>",
                    p.attributes,
                    p.nested_targets
@@ -461,7 +483,8 @@ impl PgProgramStorage {
                    p.program_name,
                    p.interval_period,
                    p.program_descriptions,
-                   p.payload_descriptors,
+                   p.event_payload_descriptors,
+                   p.report_payload_descriptors,
                    p.targets AS "targets:Vec<Target>",
                    p.attributes,
                    p.nested_targets
@@ -505,7 +528,8 @@ impl PgProgramStorage {
                    p.program_name,
                    p.interval_period,
                    p.program_descriptions,
-                   p.payload_descriptors,
+                   p.event_payload_descriptors,
+                   p.report_payload_descriptors,
                    p.targets AS "targets:Vec<Target>",
                    p.attributes,
                    p.nested_targets
@@ -535,7 +559,7 @@ mod tests {
         ClientId, Program,
         event::{EventPayloadDescriptor, EventType},
         interval::IntervalPeriod,
-        program::{PayloadDescriptor, ProgramDescription, ProgramRequest},
+        program::{ProgramDescription, ProgramRequest},
         target::Target,
     };
     use sqlx::PgPool;
@@ -565,9 +589,10 @@ mod tests {
                 program_descriptions: Some(vec![ProgramDescription {
                     url: "https://program-description-1.com".to_string(),
                 }]),
-                payload_descriptors: Some(vec![PayloadDescriptor::EventPayloadDescriptor(
-                    EventPayloadDescriptor::new(EventType::ExportPrice),
+                event_payload_descriptors: Some(vec![EventPayloadDescriptor::new(
+                    EventType::ExportPrice,
                 )]),
+                report_payload_descriptors: None,
                 attributes: None,
                 targets: vec![
                     Target::from_str("group-1").unwrap(),
@@ -587,7 +612,8 @@ mod tests {
                 program_name: "program-2".to_string(),
                 interval_period: None,
                 program_descriptions: None,
-                payload_descriptors: None,
+                event_payload_descriptors: None,
+                report_payload_descriptors: None,
                 attributes: None,
                 targets: vec![
                     Target::from_str("group-1").unwrap(),
