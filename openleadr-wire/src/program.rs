@@ -51,8 +51,11 @@ pub struct ProgramRequest {
     /// A list of programDescriptions
     #[validate(nested)]
     pub program_descriptions: Option<Vec<ProgramDescription>>,
-    /// A list of payloadDescriptors.
-    pub payload_descriptors: Option<Vec<PayloadDescriptor>>,
+    /// A list of eventPayloadDescriptors.
+    pub event_payload_descriptors: Option<Vec<EventPayloadDescriptor>>,
+    /// A list of reportPayloadDescriptors.
+    pub report_payload_descriptors: Option<Vec<ReportPayloadDescriptor>>,
+    /// A list of attributes.
     pub attributes: Option<Vec<ValuesMap>>,
     /// A list of targets.
     #[serde(default)]
@@ -74,7 +77,8 @@ impl ProgramRequest {
             program_name: name.to_string(),
             interval_period: Default::default(),
             program_descriptions: Default::default(),
-            payload_descriptors: Default::default(),
+            event_payload_descriptors: Default::default(),
+            report_payload_descriptors: Default::default(),
             attributes: Default::default(),
             targets: Default::default(),
             nested_targets: Default::default(),
@@ -118,13 +122,6 @@ pub struct ProgramDescription {
     pub url: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "objectType", rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum PayloadDescriptor {
-    EventPayloadDescriptor(EventPayloadDescriptor),
-    ReportPayloadDescriptor(ReportPayloadDescriptor),
-}
-
 #[cfg(test)]
 mod test {
     use crate::Duration;
@@ -166,7 +163,8 @@ mod test {
                     randomize_start: Some(Duration::PT1H),
                 }),
                 program_descriptions: None,
-                payload_descriptors: None,
+                event_payload_descriptors: None,
+                report_payload_descriptors: None,
                 attributes: None,
                 targets: vec![],
                 nested_targets: None,
@@ -181,7 +179,8 @@ mod test {
             program_name: "test".to_string(),
             interval_period: None,
             program_descriptions: None,
-            payload_descriptors: None,
+            event_payload_descriptors: None,
+            report_payload_descriptors: None,
             attributes: None,
             targets: vec![],
             nested_targets: None,
