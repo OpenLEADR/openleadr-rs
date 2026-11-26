@@ -209,6 +209,20 @@ pub struct EventPayloadDescriptor {
     pub units: Option<Unit>,
     /// Currency of price payload.
     pub currency: Option<Currency>,
+    /// Declares the unit of measurement for the x and y terms contained in a payload of type CURVE.
+    pub curve_units: Option<CurveUnit>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct CurveUnit {
+    /// units of y axis
+    #[validate(length(min = 1, max = 128))]
+    y_units: String,
+
+    /// units of x axis
+    #[validate(length(min = 1, max = 128))]
+    x_units: String,
 }
 
 impl EventPayloadDescriptor {
@@ -217,6 +231,7 @@ impl EventPayloadDescriptor {
             payload_type,
             units: None,
             currency: None,
+            curve_units: None,
         }
     }
 }
@@ -546,6 +561,7 @@ mod tests {
             payload_type: EventType::Simple,
             units: None,
             currency: Some(Currency::EUR),
+            curve_units: None,
         };
 
         assert_eq!(
@@ -558,6 +574,50 @@ mod tests {
             payload_type: EventType::Price,
             units: Some(Unit::Volts),
             currency: Some(Currency::USD),
+            curve_units: None,
+        };
+
+        let serialized = serde_json::to_string(&source).unwrap();
+
+        assert_eq!(
+            source,
+            serde_json::from_str::<EventPayloadDescriptor>(&serialized).unwrap()
+        );
+    }
+
+    #[test]
+    fn test_curve_units() {
+        // deserialize
+        let example = r#"{
+            "payloadType":"CURVE",
+            "currency": "EUR",
+            "curveUnits": {"yUnits": "LINES OF CODE", "xUnits": "HOUR" }
+        }"#;
+
+        let expected = EventPayloadDescriptor {
+            payload_type: EventType::Curve,
+            units: None,
+            currency: Some(Currency::EUR),
+            curve_units: Some(CurveUnit {
+                y_units: "LINES OF CODE".to_string(),
+                x_units: "HOUR".to_string(),
+            }),
+        };
+
+        assert_eq!(
+            serde_json::from_str::<EventPayloadDescriptor>(example).unwrap(),
+            expected
+        );
+
+        // round-trip
+        let source = EventPayloadDescriptor {
+            payload_type: EventType::Curve,
+            units: None,
+            currency: None,
+            curve_units: Some(CurveUnit {
+                y_units: "WHAT".to_string(),
+                x_units: "MINUTE".to_string(),
+            }),
         };
 
         let serialized = serde_json::to_string(&source).unwrap();
