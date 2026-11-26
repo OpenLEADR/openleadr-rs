@@ -41,6 +41,9 @@ pub enum AppError {
     ForeignKeyConstraintViolated(String, Option<Box<dyn DatabaseError>>),
     #[error("Authentication error: {0}")]
     Auth(String),
+    /// The bearer token was present but is invalid (e.g. bad signature, expired, malformed).
+    #[error("Invalid token: {0}")]
+    InvalidToken(String),
     #[cfg(feature = "sqlx")]
     #[error("database error: {0}")]
     Sql(sqlx::Error),
@@ -183,6 +186,10 @@ impl AppError {
                 trace!(%reference, "Authentication error: {}", err);
                 problem(reference, StatusCode::UNAUTHORIZED, Some(err.to_string()))
             }
+            AppError::InvalidToken(err) => {
+                trace!(%reference, "Invalid token: {}", err);
+                problem(reference, StatusCode::UNAUTHORIZED, Some(err.to_string()))
+            }
             #[cfg(feature = "sqlx")]
             AppError::Sql(err) => {
                 error!(%reference, "SQL error: {}", err);
@@ -256,13 +263,20 @@ impl AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        // RFC 6750 §3: `error="invalid_token"` is included when a token was presented but is
+        // invalid. It is omitted when no credentials were given at all.
+        let challenge = match self {
+            AppError::InvalidToken(_) => r#"Bearer realm="VTN", error="invalid_token""#,
+            _ => r#"Bearer realm="VTN""#,
+        };
+
         let (status, problem) = self.into_problem();
 
         let mut response = (status, Json(problem)).into_response();
         if response.status() == StatusCode::UNAUTHORIZED {
             response.headers_mut().insert(
                 header::WWW_AUTHENTICATE,
-                HeaderValue::from_static(r#"Bearer realm="VTN""#),
+                HeaderValue::from_static(challenge),
             );
         }
         response
@@ -324,6 +338,16 @@ mod test {
         let (problem, headers) = problem_of(AppError::Auth("bad token".to_string())).await;
         assert_eq!(problem.status, StatusCode::UNAUTHORIZED);
         assert_eq!(headers[header::WWW_AUTHENTICATE], r#"Bearer realm="VTN""#)
+    }
+
+    #[tokio::test]
+    async fn invalid_token_says_so_in_www_authenticate() {
+        let (problem, headers) = problem_of(AppError::InvalidToken("bad token".to_string())).await;
+        assert_eq!(problem.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            headers[header::WWW_AUTHENTICATE],
+            r#"Bearer realm="VTN", error="invalid_token""#
+        )
     }
 
     #[tokio::test]

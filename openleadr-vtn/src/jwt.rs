@@ -242,7 +242,7 @@ pub(crate) struct Claims {
 impl Claims {
     pub fn client_id(&self) -> Result<ClientId, AppError> {
         self.sub.parse::<ClientId>().map_err(|err| {
-            AppError::Auth(format!(
+            AppError::InvalidToken(format!(
                 "OAuth2 subject cannot be parsed as OpenADR clientId: {err}"
             ))
         })
@@ -633,7 +633,7 @@ where
         let jwt_manager = Arc::<JwtManager>::from_ref(state);
 
         let Ok(claims) = jwt_manager.decode_and_validate(bearer.token()).await else {
-            return Err(AppError::Auth(
+            return Err(AppError::InvalidToken(
                 "Invalid authentication token provided".to_string(),
             ));
         };
