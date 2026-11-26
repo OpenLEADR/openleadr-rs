@@ -72,8 +72,9 @@ impl From<OAuthError> for ResponseOAuthError {
 }
 
 #[cfg(feature = "internal-oauth")]
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, Validate)]
 pub struct AccessTokenResponse {
+    #[validate(length(min = 1, max = 4096))]
     access_token: String,
     token_type: &'static str,
     expires_in: u64,
