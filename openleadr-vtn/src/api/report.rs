@@ -112,15 +112,12 @@ pub async fn add(
     User(user): User,
     ValidatedJson(new_report): ValidatedJson<ReportRequest>,
 ) -> Result<(StatusCode, Json<Report>), AppError> {
-    let report = if user.has_scope(Scope::WriteReportsBl) || user.has_scope(Scope::WriteReportsVen)
-    {
+    let report = if user.has_scope(Scope::WriteReports) {
         report_source
             .create(new_report, &Some(user.client_id()?))
             .await?
     } else {
-        return Err(AppError::Forbidden(
-            "Missing 'write_reports_bl' or 'write_reports_ven' scope",
-        ));
+        return Err(AppError::Forbidden("Missing 'write_reports' scope"));
     };
 
     info!(%report.id, report_name=?report.content.report_name, client_id = user.sub, "report created");
@@ -153,16 +150,12 @@ pub async fn edit(
     User(user): User,
     ValidatedJson(content): ValidatedJson<ReportRequest>,
 ) -> AppResponse<Report> {
-    let report = if user.has_scope(Scope::WriteReportsBl) {
-        report_source.update(&id, content, &None).await?
-    } else if user.has_scope(Scope::WriteReportsVen) {
+    let report = if user.has_scope(Scope::WriteReports) {
         report_source
             .update(&id, content, &Some(user.client_id()?))
             .await?
     } else {
-        return Err(AppError::Forbidden(
-            "Missing 'write_reports_bl' or 'write_reports_ven' scope",
-        ));
+        return Err(AppError::Forbidden("Missing 'write_reports' scope"));
     };
 
     info!(%report.id, report_name=?report.content.report_name, client_id = user.sub, "report updated");
@@ -190,13 +183,13 @@ pub async fn delete(
     User(user): User,
     Path(id): Path<ReportId>,
 ) -> AppResponse<Report> {
-    let report = if user.has_scope(Scope::WriteReportsBl) {
+    let report = if user.has_scope(Scope::DeleteReportsBl) {
         report_source.delete(&id, &None).await?
-    } else if user.has_scope(Scope::WriteReportsVen) {
+    } else if user.has_scope(Scope::DeleteReportsVen) {
         report_source.delete(&id, &Some(user.client_id()?)).await?
     } else {
         return Err(AppError::Forbidden(
-            "Missing 'write_reports_bl' or 'write_reports_ven' scope",
+            "Missing 'delete_reports_bl' or 'delete_reports_ven' scope",
         ));
     };
 
@@ -328,8 +321,8 @@ mod test {
 
     #[sqlx::test(fixtures("programs", "events", "vens"))]
     async fn bl_client_can_delete_ven_created_report(db: PgPool) {
-        let ven = ApiTest::new(db.clone(), "ven-1-client-id", vec![Scope::WriteReportsVen]).await;
-        let bl = ApiTest::new(db, "bl-client-id", vec![Scope::WriteReportsBl]).await;
+        let ven = ApiTest::new(db.clone(), "ven-1-client-id", vec![Scope::WriteReports]).await;
+        let bl = ApiTest::new(db, "bl-client-id", vec![Scope::DeleteReportsBl]).await;
 
         let (status, report) = ven
             .request::<Report>(
@@ -361,8 +354,8 @@ mod test {
 
     #[sqlx::test(fixtures("programs", "events", "vens"))]
     async fn ven_client_cannot_delete_other_vens_report(db: PgPool) {
-        let ven1 = ApiTest::new(db.clone(), "ven-1-client-id", vec![Scope::WriteReportsVen]).await;
-        let ven2 = ApiTest::new(db, "ven-2-client-id", vec![Scope::WriteReportsVen]).await;
+        let ven1 = ApiTest::new(db.clone(), "ven-1-client-id", vec![Scope::WriteReports]).await;
+        let ven2 = ApiTest::new(db, "ven-2-client-id", vec![Scope::DeleteReportsVen]).await;
 
         let (status, report) = ven1
             .request::<Report>(
@@ -392,8 +385,8 @@ mod test {
 
     #[sqlx::test(fixtures("programs", "events", "vens"))]
     async fn report_names_are_not_unique(db: PgPool) {
-        let ven1 = ApiTest::new(db.clone(), "ven-1-client-id", vec![Scope::WriteReportsVen]).await;
-        let ven2 = ApiTest::new(db, "ven-2-client-id", vec![Scope::WriteReportsVen]).await;
+        let ven1 = ApiTest::new(db.clone(), "ven-1-client-id", vec![Scope::WriteReports]).await;
+        let ven2 = ApiTest::new(db, "ven-2-client-id", vec![Scope::WriteReports]).await;
 
         let (status, _) = ven1
             .request::<Report>(
@@ -432,7 +425,7 @@ mod test {
 
     #[sqlx::test(fixtures("programs", "events", "vens", "users"))]
     async fn report_creation_via_mqtt(db: PgPool) {
-        let server = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteReportsVen]).await;
+        let server = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteReports]).await;
 
         let vtn_config = server.vtn_config();
         let mut mqtt_client = paho_mqtt::AsyncClient::new(paho_mqtt::CreateOptions::new()).unwrap();
@@ -519,7 +512,7 @@ mod test {
 
     #[sqlx::test(fixtures("programs", "events", "vens", "users"))]
     async fn bl_mqtt_upload_route_is_forbidden(db: PgPool) {
-        let server = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteReportsBl]).await;
+        let server = ApiTest::new(db, "ven-1-client-id", vec![Scope::DeleteReportsBl]).await;
         let (code, _) = server
             .request::<Problem>(
                 http::Method::GET,

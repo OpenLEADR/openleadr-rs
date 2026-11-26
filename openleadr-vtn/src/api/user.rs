@@ -180,7 +180,8 @@ mod test {
             scope: vec![
                 Scope::ReadTargets,
                 Scope::ReadVenObjects,
-                Scope::WriteReportsVen,
+                Scope::WriteReports,
+                Scope::DeleteReportsVen,
                 Scope::WriteSubscriptionsVen,
                 Scope::WriteVensVen,
             ],
@@ -199,6 +200,7 @@ mod test {
                 Scope::ReadAll,
                 Scope::WritePrograms,
                 Scope::WriteEvents,
+                Scope::DeleteReportsBl,
                 Scope::WriteSubscriptionsBl,
                 Scope::WriteVensBl,
                 Scope::WriteUsers,
