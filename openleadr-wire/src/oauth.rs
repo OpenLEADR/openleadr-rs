@@ -21,10 +21,11 @@ pub enum OAuthErrorType {
     Expired,
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, Validate)]
 pub struct OAuthError {
     pub error: OAuthErrorType,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[validate(length(min = 1, max = 256))]
     pub error_description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_uri: Option<String>,

@@ -29,6 +29,7 @@ pub enum Value {
     Number(f64),
     Boolean(bool),
     Point(Point),
+    #[serde(deserialize_with = "crate::string_within_range_inclusive::<0, 8000, _>")]
     String(String),
 }
 

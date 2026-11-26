@@ -45,6 +45,7 @@ pub struct EventRequest {
     #[serde(rename = "programID")]
     pub program_id: ProgramId,
     /// User defined string for use in debugging or User Interface.
+    #[validate(length(min = 1, max = 128))]
     pub event_name: Option<String>,
     /// Optional duration of event. May be used to loop intervals. See User Guide.
     pub duration: Option<Duration>,
