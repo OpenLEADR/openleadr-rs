@@ -355,7 +355,10 @@ pub mod test {
         let status = response.status();
         let headers = response.headers();
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        assert_eq!(headers[header::WWW_AUTHENTICATE], r#"Bearer realm="VTN""#);
+        assert_eq!(
+            headers[header::WWW_AUTHENTICATE],
+            r#"Bearer realm="VTN", error="invalid_token""#
+        );
     }
 
     #[sqlx::test]
