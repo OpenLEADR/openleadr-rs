@@ -71,6 +71,7 @@ pub struct ReportRequest {
     #[serde(deserialize_with = "crate::string_within_range_inclusive::<1, 128, _>")]
     pub client_name: String,
     /// User defined string for use in debugging or User Interface.
+    #[validate(length(min = 1, max = 128))]
     pub report_name: Option<String>,
     /// A list of reportPayloadDescriptors.
     ///
