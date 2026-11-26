@@ -128,9 +128,9 @@ pub enum Scope {
     ReadVenObjects,
     WritePrograms,
     WriteEvents,
-    WriteReportsBl,
-    #[serde(alias = "write_reports")]
-    WriteReportsVen,
+    WriteReports,
+    DeleteReportsVen,
+    DeleteReportsBl,
     WriteSubscriptionsBl,
     #[serde(alias = "write_subscriptions")]
     WriteSubscriptionsVen,
@@ -154,9 +154,9 @@ impl FromStr for Scope {
             "read_ven_objects" => Ok(Scope::ReadVenObjects),
             "write_programs" => Ok(Scope::WritePrograms),
             "write_events" => Ok(Scope::WriteEvents),
-            "write_reports_bl" => Ok(Scope::WriteReportsBl),
-            "write_reports_ven" => Ok(Scope::WriteReportsVen),
-            "write_reports" => Ok(Scope::WriteReportsVen),
+            "write_reports" => Ok(Scope::WriteReports),
+            "delete_reports_ven" => Ok(Scope::DeleteReportsVen),
+            "delete_reports_bl" => Ok(Scope::DeleteReportsBl),
             "write_subscriptions_bl" => Ok(Scope::WriteSubscriptionsBl),
             "write_subscriptions_ven" => Ok(Scope::WriteSubscriptionsVen),
             "write_vens_bl" => Ok(Scope::WriteVensBl),
@@ -661,12 +661,14 @@ mod test {
                 Scope::ReadVenObjects,
                 Scope::WritePrograms,
                 Scope::WriteEvents,
-                Scope::WriteReportsBl,
-                Scope::WriteReportsVen,
+                Scope::WriteReports,
+                Scope::DeleteReportsBl,
+                Scope::DeleteReportsVen,
                 Scope::WriteSubscriptionsBl,
                 Scope::WriteSubscriptionsVen,
                 Scope::WriteVensBl,
                 Scope::WriteVensVen,
+                #[cfg(feature = "internal-oauth")]
                 Scope::WriteUsers,
             ]
         }
@@ -698,7 +700,7 @@ mod test {
         }"#;
         let claim = serde_json::from_str::<Claims>(claim).unwrap();
         assert!(claim.has_scope(Scope::ReadTargets));
-        assert!(claim.has_scope(Scope::WriteReportsVen));
+        assert!(claim.has_scope(Scope::WriteReports));
     }
 
     #[test]

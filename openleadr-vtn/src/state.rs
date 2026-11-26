@@ -406,7 +406,7 @@ fn mqtt_upload_route() -> MethodRouter<AppState, Infallible> {
             // real.
             match mqtt_state.as_ref() {
                 Some(mqtt_state) if mqtt_state.ingest_reports => {
-                    if user.has_scope(crate::jwt::Scope::WriteReportsVen) {
+                    if user.has_scope(crate::jwt::Scope::WriteReports) {
                         let prefix = &mqtt_state.topic_prefix;
                         let client_id = user.client_id()?;
                         Ok(Json(NotifierTopicsResponse {
