@@ -142,10 +142,6 @@ pub struct Notification {
     /// the object that is the subject of the notification.
     #[serde(flatten)]
     pub object: AnyObject,
-    // /// A list of targets.
-    // #[serde(default)]
-    // #[serde_as(deserialize_as = "DefaultOnNull")]
-    // pub targets: Vec<Target>,
 }
 
 #[skip_serializing_none]
