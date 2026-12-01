@@ -2,7 +2,9 @@ use crate::{
     api::event::QueryParams,
     data_source::{
         Crud, DeletedEvent, EventCrud,
-        postgres::{get_ven_targets, intersection, to_json_value},
+        postgres::{
+            get_ven_targets, intersection, report::delete_reports_by_event_id, to_json_value,
+        },
     },
     error::AppError,
 };
@@ -11,9 +13,10 @@ use chrono::{DateTime, Utc};
 use openleadr_wire::{
     ClientId, Event,
     event::{EventId, EventRequest, Priority},
+    program::ProgramId,
     target::Target,
 };
-use sqlx::{PgPool, error::BoxDynError};
+use sqlx::{PgConnection, PgPool, error::BoxDynError};
 use std::str::FromStr;
 use tracing::error;
 
@@ -246,7 +249,11 @@ impl Crud for PgEventStorage {
         id: &Self::Id,
         _client_id: &Self::PermissionFilter,
     ) -> Result<Self::DeleteType, Self::Error> {
-        Ok(sqlx::query_as!(
+        let mut tx = self.db.begin().await?;
+
+        let reports = delete_reports_by_event_id(&mut tx, id).await?;
+
+        let event = sqlx::query_as!(
             PostgresEvent,
             r#"
             DELETE
@@ -270,8 +277,47 @@ impl Crud for PgEventStorage {
         )
         .fetch_one(&self.db)
         .await?
-        .try_into()?)
+        .try_into()?;
+
+        tx.commit().await?;
+
+        Ok(DeletedEvent { event, reports })
     }
+}
+
+/// Deletes all events of a program, as part of deleting the program in the transaction of `conn`.
+/// Delete the reports of these events first, as their foreign key does not cascade.
+pub(super) async fn delete_events_by_program_id(
+    conn: &mut PgConnection,
+    program_id: &ProgramId,
+) -> Result<Vec<Event>, AppError> {
+    sqlx::query_as!(
+        PostgresEvent,
+        r#"
+        DELETE
+        FROM event
+        WHERE program_id = $1
+        RETURNING
+            id,
+            created_date_time,
+            modification_date_time,
+            program_id,
+            event_name,
+            priority,
+            targets as "targets:Vec<Target>",
+            report_descriptors,
+            payload_descriptors,
+            interval_period,
+            intervals,
+            duration
+        "#,
+        program_id.as_str()
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(TryInto::try_into)
+    .collect()
 }
 
 impl PgEventStorage {
