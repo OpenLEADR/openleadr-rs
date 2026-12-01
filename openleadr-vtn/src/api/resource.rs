@@ -106,7 +106,7 @@ pub async fn add(
             .ven_id_by_client_id(&user.client_id()?)
             .await?
         else {
-            return Err(AppError::Forbidden(
+            return Err(AppError::BadRequest(
                 "No VEN object associated with this clientID",
             ));
         };
@@ -666,6 +666,25 @@ mod test {
     }
 
     #[sqlx::test(fixtures("vens"))]
+    async fn bl_cannot_add_resource_to_nonexistent_ven(db: PgPool) {
+        let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensBl]).await;
+
+        for new_resource in [
+            r#"{"resourceName": "new-resource", "venID": "does-not-exist"}"#,
+            r#"{"resourceName": "new-resource", "venID": "does-not-exist", "clientID": "ven-1-client-id"}"#,
+        ] {
+            let (status, problem) = test
+                .request::<Problem>(Method::POST, "/resources", Body::from(new_resource))
+                .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{new_resource}");
+            assert_eq!(
+                problem.detail.as_deref(),
+                Some("The venID does not refer to an existing VEN")
+            );
+        }
+    }
+
+    #[sqlx::test(fixtures("vens"))]
     async fn bl_cannot_add_resource_with_client_id_of_other_ven(db: PgPool) {
         let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensBl]).await;
 
@@ -866,7 +885,7 @@ mod test {
                 ),
             )
             .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(
             problem.detail,
             Some("No VEN object associated with this clientID".to_string())
