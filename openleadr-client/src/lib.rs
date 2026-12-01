@@ -107,7 +107,7 @@ use crate::{
 use openleadr_wire::{
     Program,
     program::{ProgramId, ProgramRequest},
-    ven::{BlVenRequest, VenId, VenRequest, VenVenRequest},
+    ven::{VenId, VenRequest},
 };
 
 #[async_trait]
@@ -546,22 +546,22 @@ impl<'a, S: AsRef<str>> Filter<'a, S> {
 
 impl Client<VirtualEndNode> {
     /// Create a new VEN entity at the VTN.
-    pub async fn create_ven(&self, ven: VenVenRequest) -> Result<VenClient<VirtualEndNode>> {
-        let ven = self
-            .client_ref
-            .post("vens", &VenRequest::VenVenRequest(ven))
-            .await?;
+    ///
+    /// A VEN client must not provide a [`client_id`](VenRequest::client_id)
+    /// or [`targets`](VenRequest::targets): the VTN sets the clientID itself
+    /// and responds with 403 Forbidden otherwise.
+    pub async fn create_ven(&self, ven: VenRequest) -> Result<VenClient<VirtualEndNode>> {
+        let ven = self.client_ref.post("vens", &ven).await?;
         Ok(VenClient::from_ven(self.client_ref.clone(), ven))
     }
 }
 
 impl Client<BusinessLogic> {
     /// Create a new VEN entity at the VTN.
-    pub async fn create_ven(&self, ven: BlVenRequest) -> Result<VenClient<BusinessLogic>> {
-        let ven = self
-            .client_ref
-            .post("vens", &VenRequest::BlVenRequest(ven))
-            .await?;
+    ///
+    /// The VTN requires a [`client_id`](VenRequest::client_id) in a BL request.
+    pub async fn create_ven(&self, ven: VenRequest) -> Result<VenClient<BusinessLogic>> {
+        let ven = self.client_ref.post("vens", &ven).await?;
         Ok(VenClient::from_ven(self.client_ref.clone(), ven))
     }
 
@@ -815,7 +815,7 @@ impl<K: ClientKind> Client<K> {
     }
 
     /// Get VEN by name from VTN.
-    /// According to the spec, a [`ven_name`](BlVenRequest::ven_name) must be unique for the whole VTN instance.
+    /// According to the spec, a [`ven_name`](VenRequest::ven_name) must be unique for the whole VTN instance.
     pub async fn get_ven_by_name(&self, name: &str) -> Result<VenClient<K>> {
         let mut vens: Vec<Ven> = self.client_ref.get("vens", &[("venName", name)]).await?;
         match vens[..] {

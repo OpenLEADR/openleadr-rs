@@ -4,10 +4,7 @@ use std::sync::Arc;
 use jsonwebtoken::{Header, encode};
 
 use crate::api::auth::ResponseOAuthError;
-use openleadr_wire::{
-    Ven,
-    oauth::{OAuthError, OAuthErrorType},
-};
+use openleadr_wire::oauth::{OAuthError, OAuthErrorType};
 
 use crate::{error::AppError, state::OAuthKeyType};
 use axum::{
@@ -254,9 +251,9 @@ impl Claims {
     }
 
     /// A read-only set of claims to use as the basis for mqtt object privacy.
-    pub(crate) fn temporary_claims_for_mqtt_ven(ven: &Ven) -> Self {
+    pub(crate) fn temporary_claims_for_mqtt_ven(client_id: &ClientId) -> Self {
         Self {
-            sub: ven.content.client_id.as_str().into(),
+            sub: client_id.as_str().into(),
             exp: 0,
             iat: None,
             nbf: None,

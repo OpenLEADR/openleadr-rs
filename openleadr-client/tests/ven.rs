@@ -4,7 +4,7 @@ use openleadr_wire::{
     ClientId,
     target::Target,
     values_map::{Value, ValueType, ValuesMap},
-    ven::BlVenRequest,
+    ven::VenRequest,
 };
 use serial_test::serial;
 use std::str::FromStr;
@@ -25,11 +25,11 @@ async fn ven_crud() {
     }
 
     // Create
-    let ven = BlVenRequest {
-        client_id: "crud-test-ven-client-id".parse().unwrap(),
+    let ven = VenRequest {
+        client_id: Some("crud-test-ven-client-id".parse().unwrap()),
         targets: vec![],
         ven_name: "crud-test-ven".to_string(),
-        attributes: None,
+        attributes: vec![],
     };
     let create_ven = ctx.create_ven(ven.clone()).await.unwrap();
     assert_eq!(create_ven.content().ven_name, "crud-test-ven");
@@ -60,10 +60,10 @@ async fn ven_crud() {
     // Update
     {
         let updated_name = "ven-test-update".to_string();
-        let updated_attributes = Some(vec![ValuesMap {
+        let updated_attributes = vec![ValuesMap {
             value_type: ValueType("PRICE".to_string()),
             values: vec![Value::Number(123.12)],
-        }]);
+        }];
         let updated_targets = vec![Target::from_str("group-1").unwrap()];
 
         get_ven.content_mut().ven_name = updated_name.clone();
@@ -102,11 +102,11 @@ async fn resource_crud() {
 
     // create new VEN
     let client_id: ClientId = "resource-ven-test-client-id".parse().unwrap();
-    let new = BlVenRequest {
-        client_id: client_id.clone(),
+    let new = VenRequest {
+        client_id: Some(client_id.clone()),
         targets: vec![],
         ven_name: "resource-ven-test".to_string(),
-        attributes: None,
+        attributes: vec![],
     };
     let ven = ctx.create_ven(new).await.unwrap();
 
@@ -129,11 +129,11 @@ async fn resource_crud() {
     // Create with the same name succeeds for a different ven
     {
         let client_id: ClientId = "resource-ven-2-test-client-id".parse().unwrap();
-        let new_ven2 = BlVenRequest {
-            client_id: client_id.clone(),
+        let new_ven2 = VenRequest {
+            client_id: Some(client_id.clone()),
             targets: vec![],
             ven_name: "resource-ven-2-test".to_string(),
-            attributes: None,
+            attributes: vec![],
         };
         let ven2 = ctx.create_ven(new_ven2).await.unwrap();
 
@@ -175,10 +175,10 @@ async fn resource_crud() {
     // Update
     {
         let updated_name = "test-resource-updated".to_string();
-        let updated_attributes = Some(vec![ValuesMap {
+        let updated_attributes = vec![ValuesMap {
             value_type: ValueType("PRICE".to_string()),
             values: vec![Value::Number(123.12)],
-        }]);
+        }];
         let updated_targets = vec![Target::from_str("group-1").unwrap()];
 
         get_resource.content_mut().resource_name = updated_name.clone();
