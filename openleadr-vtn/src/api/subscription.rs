@@ -980,7 +980,7 @@ mod test {
             subscription::{NotifierState, notify, privacy_filter_object},
             test::ApiTest,
         },
-        data_source::{Crud, EventCrud, VenCrud, VenObjectPrivacy},
+        data_source::{Crud, DeletedEvent, DeletedVen, EventCrud, VenCrud, VenObjectPrivacy},
         error::AppError,
         jwt::{Claims, Scope},
     };
@@ -1050,6 +1050,7 @@ mod test {
         type Error = AppError;
         type Filter = api::event::QueryParams;
         type PermissionFilter = Option<ClientId>;
+        type DeleteType = DeletedEvent;
 
         async fn create(
             &self,
@@ -1101,6 +1102,7 @@ mod test {
         type Error = AppError;
         type Filter = api::ven::QueryParams;
         type PermissionFilter = Option<ClientId>;
+        type DeleteType = DeletedVen;
 
         async fn create(
             &self,
