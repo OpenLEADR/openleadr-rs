@@ -92,33 +92,41 @@ impl Crud for PgResourceStorage {
             return Err(AppError::BadRequest("A resource requires a venID"));
         };
 
-        if let Some(client_id) = &new.client_id {
-            let ven_client_id = sqlx::query_scalar!(
-                r#"
-                SELECT client_id FROM ven WHERE id = $1
-                "#,
-                ven_id.as_str()
-            )
-            .fetch_optional(&self.db)
-            .await?;
+        let ven_client_id = sqlx::query_scalar!(
+            r#"
+            SELECT client_id FROM ven WHERE id = $1
+            "#,
+            ven_id.as_str()
+        )
+        .fetch_optional(&self.db)
+        .await?;
 
-            // If the VEN doesn't exist, the insert below fails on the foreign key
-            if ven_client_id.is_some_and(|ven_client_id| ven_client_id != client_id.as_str()) {
-                return Err(AppError::BadRequest(CLIENT_ID_MISMATCH));
-            }
+        let Some(ven_client_id) = ven_client_id else {
+            return Err(AppError::BadRequest(
+                "The venID does not refer to an existing VEN",
+            ));
+        };
+
+        if new
+            .client_id
+            .as_ref()
+            .is_some_and(|client_id| client_id.as_str() != ven_client_id)
+        {
+            return Err(AppError::BadRequest(CLIENT_ID_MISMATCH));
         }
 
         let resource: Resource = sqlx::query_as!(
             PostgresResource,
             r#"
-            WITH new_resource AS (INSERT INTO resource (
-                                                        id,
-                                                        created_date_time,
-                                                        modification_date_time,
-                                                        resource_name,
-                                                        ven_id,
-                                                        attributes,
-                                                        targets
+            WITH new_resource AS (
+                INSERT INTO resource (
+                    id,
+                    created_date_time,
+                    modification_date_time,
+                    resource_name,
+                    ven_id,
+                    attributes,
+                    targets
                 )
                 VALUES (gen_random_uuid(), now(), now(), $1, $2, $3, $4)
                 RETURNING
@@ -128,10 +136,11 @@ impl Crud for PgResourceStorage {
                     resource_name,
                     ven_id,
                     attributes,
-                    targets as "targets:Vec<Target>")
+                    targets as "targets:Vec<Target>"
+            )
             SELECT new_resource.*, v.client_id
             FROM new_resource
-                     JOIN ven v ON v.id = new_resource.ven_id;
+                JOIN ven v ON v.id = new_resource.ven_id;
             "#,
             new.resource_name,
             ven_id.as_str(),
