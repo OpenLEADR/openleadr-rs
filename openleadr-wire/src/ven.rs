@@ -22,85 +22,35 @@ pub struct Ven {
 
     #[serde(flatten)]
     #[validate(nested)]
-    pub content: BlVenRequest,
+    pub content: VenRequest,
 }
 
-#[skip_serializing_none]
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE", tag = "objectType")]
-pub enum VenRequest {
-    BlVenRequest(BlVenRequest),
-    VenVenRequest(VenVenRequest),
-}
-
-impl Validate for VenRequest {
-    fn validate(&self) -> Result<(), validator::ValidationErrors> {
-        match self {
-            VenRequest::BlVenRequest(x) => x.validate(),
-            VenRequest::VenVenRequest(x) => x.validate(),
-        }
-    }
-}
-
-impl VenRequest {
-    pub fn ven_name(&self) -> &str {
-        match self {
-            VenRequest::BlVenRequest(r) => &r.ven_name,
-            VenRequest::VenVenRequest(r) => &r.ven_name,
-        }
-    }
-
-    pub fn attributes(&self) -> Option<&[ValuesMap]> {
-        match self {
-            VenRequest::BlVenRequest(r) => r.attributes.as_deref(),
-            VenRequest::VenVenRequest(r) => r.attributes.as_deref(),
-        }
-    }
-}
-
+/// Client provided representation of a [`Ven`].
+///
+/// Only a business logic (BL) client provides `clientID` and `targets`.
+/// For a VEN client, the VTN writes `clientID` from the request's token,
+/// and responds with 403 Forbidden if the request contains a `clientID` or non-empty `targets`.
+///
+/// The [`Ven`] returned by the VTN always contains a `clientID`.
 #[skip_serializing_none]
 #[serde_as]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
-pub struct BlVenRequest {
+pub struct VenRequest {
+    /// User generated identifier, may be VEN identifier provisioned during program enrollment.
+    #[serde(deserialize_with = "crate::string_within_range_inclusive::<1, 128, _>")]
+    pub ven_name: String,
+    /// Provided by BL only, see [`VenRequest`].
     #[serde(rename = "clientID")]
-    pub client_id: ClientId,
-    /// A list of targets.
+    pub client_id: Option<ClientId>,
+    /// A list of targets. Provided by BL only, see [`VenRequest`].
     #[serde(default)]
     #[serde_as(deserialize_as = "DefaultOnNull")]
     pub targets: Vec<Target>,
-    /// User generated identifier, may be VEN identifier provisioned during program enrollment.
-    #[serde(deserialize_with = "crate::string_within_range_inclusive::<1, 128, _>")]
-    pub ven_name: String,
     /// A list of valuesMap objects describing attributes.
-    pub attributes: Option<Vec<ValuesMap>>,
-}
-
-#[skip_serializing_none]
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
-#[serde(rename_all = "camelCase")]
-pub struct VenVenRequest {
-    /// User generated identifier, may be VEN identifier provisioned during program enrollment.
-    #[serde(deserialize_with = "crate::string_within_range_inclusive::<1, 128, _>")]
-    pub ven_name: String,
-    /// A list of valuesMap objects describing attributes.
-    pub attributes: Option<Vec<ValuesMap>>,
-}
-
-impl BlVenRequest {
-    pub fn new(
-        client_id: ClientId,
-        ven_name: String,
-        attributes: Option<Vec<ValuesMap>>,
-        targets: Vec<Target>,
-    ) -> Self {
-        Self {
-            client_id,
-            ven_name,
-            attributes,
-            targets,
-        }
-    }
+    #[serde(default)]
+    #[serde_as(deserialize_as = "DefaultOnNull")]
+    pub attributes: Vec<ValuesMap>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Hash, Eq, PartialOrd, Ord)]

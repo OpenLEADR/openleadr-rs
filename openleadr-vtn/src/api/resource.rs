@@ -10,8 +10,9 @@ use tracing::{info, trace};
 use validator::Validate;
 
 use openleadr_wire::{
-    resource::{BlResourceRequest, Resource, ResourceId, ResourceRequest},
+    resource::{Resource, ResourceId, ResourceRequest},
     subscription::{AnyObject, Operation},
+    values_map::ValuesMap,
     ven::VenId,
 };
 
@@ -95,18 +96,12 @@ pub async fn add(
     ValidatedJson(new_resource): ValidatedJson<ResourceRequest>,
 ) -> Result<(StatusCode, Json<Resource>), AppError> {
     let resource = if user.has_scope(Scope::WriteVensBl) {
-        let ResourceRequest::BlResourceRequest(new_resource) = new_resource else {
-            return Err(AppError::BadRequest(
-                "Did receive a VEN_RESOURCE_REQUEST, but user is authenticated as a BL client",
-            ));
-        };
         resource_source.create(new_resource, &None).await?
     } else if user.has_scope(Scope::WriteVensVen) {
-        let ResourceRequest::VenResourceRequest(new_resource) = new_resource else {
-            return Err(AppError::BadRequest(
-                "Did receive a BL_RESOURCE_REQUEST, but user is authenticated as a VEN client",
-            ));
-        };
+        let VenClientResourceRequest {
+            resource_name,
+            attributes,
+        } = new_resource.try_into()?;
         let Some(ven_id) = object_privacy
             .ven_id_by_client_id(&user.client_id()?)
             .await?
@@ -115,12 +110,13 @@ pub async fn add(
                 "No VEN object associated with this clientID",
             ));
         };
-        let new_resource = BlResourceRequest {
-            resource_name: new_resource.resource_name,
-            ven_id,
-            // VEN clients are not allowed to specify the targets of their resources
+        let new_resource = ResourceRequest {
+            resource_name,
             targets: vec![],
-            attributes: new_resource.attributes,
+            ven_id: Some(ven_id),
+            // The storage returns the clientID of the VEN
+            client_id: None,
+            attributes,
         };
         resource_source
             .create(new_resource, &Some(user.client_id()?))
@@ -162,43 +158,30 @@ pub async fn edit(
     State(privacy): State<Arc<dyn VenObjectPrivacy>>,
     State(resource_source): State<Arc<dyn ResourceCrud>>,
     State(notifier_state): State<Arc<NotifierState>>,
-    State(object_privacy): State<Arc<dyn VenObjectPrivacy>>,
     Path(id): Path<ResourceId>,
     User(user): User,
     ValidatedJson(update): ValidatedJson<ResourceRequest>,
 ) -> AppResponse<Resource> {
     let resource = if user.has_scope(Scope::WriteVensBl) {
-        let ResourceRequest::BlResourceRequest(update) = update else {
-            return Err(AppError::BadRequest(
-                "Did receive a VEN_RESOURCE_REQUEST, but user is authenticated as a BL client",
-            ));
-        };
         resource_source.update(&id, update, &None).await?
     } else if user.has_scope(Scope::WriteVensVen) {
-        let ResourceRequest::VenResourceRequest(update) = update else {
-            return Err(AppError::BadRequest(
-                "Did receive a BL_RESOURCE_REQUEST, but user is authenticated as a VEN client",
-            ));
-        };
-        let Some(ven_id) = object_privacy
-            .ven_id_by_client_id(&user.client_id()?)
-            .await?
-        else {
-            return Err(AppError::Forbidden(
-                "No VEN object associated with this clientID",
-            ));
-        };
+        let VenClientResourceRequest {
+            resource_name,
+            attributes,
+        } = update.try_into()?;
 
+        // Only finds resources of the VEN object that belongs to this client
         let orig_resource = resource_source
             .retrieve(&id, &Some(user.client_id()?))
             .await?;
 
-        let new_resource = BlResourceRequest {
-            resource_name: update.resource_name,
-            ven_id,
-            // VEN clients are not allowed to specify the targets of their resources
+        let new_resource = ResourceRequest {
+            resource_name,
+            // Keep the targets the BL assigned
             targets: orig_resource.content.targets,
-            attributes: update.attributes,
+            ven_id: orig_resource.content.ven_id,
+            client_id: orig_resource.content.client_id,
+            attributes,
         };
         resource_source
             .update(&id, new_resource, &Some(user.client_id()?))
@@ -267,6 +250,47 @@ pub async fn delete(
     Ok(Json(resource))
 }
 
+/// The fields of a [`ResourceRequest`] that a VEN client may provide,
+/// see the OpenADR 3 Definition, section "VEN Created Object Privacy".
+pub(crate) struct VenClientResourceRequest {
+    pub(crate) resource_name: String,
+    pub(crate) attributes: Vec<ValuesMap>,
+}
+
+impl TryFrom<ResourceRequest> for VenClientResourceRequest {
+    type Error = AppError;
+
+    /// Fails with 403 Forbidden if the request contains a field only a BL may provide.
+    /// Empty `targets` pass, as they may result from deserializing `null`.
+    fn try_from(request: ResourceRequest) -> Result<Self, Self::Error> {
+        // Exhaustive on purpose: a new field in `ResourceRequest` must be handled here
+        let ResourceRequest {
+            resource_name,
+            targets,
+            ven_id,
+            client_id,
+            attributes,
+        } = request;
+
+        if client_id.is_some() {
+            return Err(AppError::Forbidden(
+                "A VEN client must not provide a clientID",
+            ));
+        }
+        if ven_id.is_some() {
+            return Err(AppError::Forbidden("A VEN client must not provide a venID"));
+        }
+        if !targets.is_empty() {
+            return Err(AppError::Forbidden("A VEN client must not provide targets"));
+        }
+
+        Ok(Self {
+            resource_name,
+            attributes,
+        })
+    }
+}
+
 #[derive(Deserialize, Validate, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryParams {
@@ -293,7 +317,7 @@ mod test {
     use axum::body::Body;
     use openleadr_wire::{
         problem::Problem,
-        resource::{Resource, ResourceRequest, VenResourceRequest},
+        resource::{Resource, ResourceRequest},
     };
     use reqwest::{Method, StatusCode};
     use sqlx::PgPool;
@@ -352,7 +376,11 @@ mod test {
             .await;
 
             let (status, _) = test
-                .request::<Problem>(Method::POST, "/resources", Body::from(r#"{"resourceName":"new-resource", "venID": "ven-1", "objectType": "VEN_RESOURCE_REQUEST"}"#))
+                .request::<Problem>(
+                    Method::POST,
+                    "/resources",
+                    Body::from(r#"{"resourceName":"new-resource", "venID": "ven-1"}"#),
+                )
                 .await;
 
             assert_eq!(status, StatusCode::FORBIDDEN);
@@ -371,7 +399,11 @@ mod test {
             .await;
 
             let (status, _) = test
-                .request::<Problem>(Method::PUT, "/resources/resource-1", Body::from(r#"{"resourceName":"new-resource", "venID": "ven-1", "objectType": "VEN_RESOURCE_REQUEST"}"#))
+                .request::<Problem>(
+                    Method::PUT,
+                    "/resources/resource-1",
+                    Body::from(r#"{"resourceName":"new-resource", "venID": "ven-1"}"#),
+                )
                 .await;
 
             assert_eq!(status, StatusCode::FORBIDDEN);
@@ -582,19 +614,60 @@ mod test {
                   {
                     "resourceName":"new-resource",
                     "venID": "ven-1",
-                    "clientID": "ven-1-client-id",
-                    "objectType": "BL_RESOURCE_REQUEST"
+                    "clientID": "ven-1-client-id"
                   }"#,
                 ),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(resource.content.resource_name, "new-resource");
+        assert_eq!(resource.content.ven_id, Some("ven-1".parse().unwrap()));
+        assert_eq!(
+            resource.content.client_id,
+            Some("ven-1-client-id".parse().unwrap())
+        );
     }
 
     #[sqlx::test(fixtures("vens"))]
-    async fn ven_cannot_send_bl_add_resource_request(db: PgPool) {
-        let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensVen]).await;
+    async fn bl_add_resource_without_client_id(db: PgPool) {
+        let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensBl]).await;
+
+        let (status, resource) = test
+            .request::<Resource>(
+                Method::POST,
+                "/resources",
+                Body::from(r#"{"resourceName": "new-resource", "venID": "ven-1"}"#),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            resource.content.client_id,
+            Some("ven-1-client-id".parse().unwrap()),
+            "the VTN returns the clientID of the VEN"
+        );
+    }
+
+    #[sqlx::test(fixtures("vens"))]
+    async fn bl_cannot_add_resource_without_ven_id(db: PgPool) {
+        let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensBl]).await;
+
+        let (status, problem) = test
+            .request::<Problem>(
+                Method::POST,
+                "/resources",
+                Body::from(r#"{"resourceName": "new-resource"}"#),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            problem.detail.as_deref(),
+            Some("A resource requires a venID")
+        );
+    }
+
+    #[sqlx::test(fixtures("vens"))]
+    async fn bl_cannot_add_resource_with_client_id_of_other_ven(db: PgPool) {
+        let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensBl]).await;
 
         let (status, problem) = test
             .request::<Problem>(
@@ -605,20 +678,42 @@ mod test {
                   {
                     "resourceName":"new-resource",
                     "venID": "ven-1",
-                    "clientID": "ven-1-client-id",
-                    "objectType": "BL_RESOURCE_REQUEST"
+                    "clientID": "ven-2-client-id"
                   }"#,
                 ),
             )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(
-            problem.detail,
-            Some(
-                "Did receive a BL_RESOURCE_REQUEST, but user is authenticated as a VEN client"
-                    .to_string()
-            )
+            problem.detail.as_deref(),
+            Some("The clientID of a resource must match the clientID of the VEN it belongs to")
         );
+    }
+
+    #[sqlx::test(fixtures("vens"))]
+    async fn ven_cannot_add_resource_with_bl_only_fields(db: PgPool) {
+        let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensVen]).await;
+
+        for (new_resource, detail) in [
+            (
+                r#"{"resourceName": "new-resource", "clientID": "ven-1-client-id"}"#,
+                "A VEN client must not provide a clientID",
+            ),
+            (
+                r#"{"resourceName": "new-resource", "venID": "ven-1"}"#,
+                "A VEN client must not provide a venID",
+            ),
+            (
+                r#"{"resourceName": "new-resource", "targets": ["group-1"]}"#,
+                "A VEN client must not provide targets",
+            ),
+        ] {
+            let (status, problem) = test
+                .request::<Problem>(Method::POST, "/resources", Body::from(new_resource))
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{new_resource}");
+            assert_eq!(problem.detail.as_deref(), Some(detail));
+        }
     }
 
     #[sqlx::test(fixtures("vens", "resources"))]
@@ -635,8 +730,7 @@ mod test {
                     "resourceName":"updated-resource",
                     "venID": "ven-1",
                     "clientID": "ven-1-client-id",
-                    "targets": ["group-3"],
-                    "objectType": "BL_RESOURCE_REQUEST"
+                    "targets": ["group-3"]
                   }"#,
                 ),
             )
@@ -654,33 +748,44 @@ mod test {
     }
 
     #[sqlx::test(fixtures("vens", "resources"))]
-    async fn ven_cannot_send_bl_update_resource_request(db: PgPool) {
-        let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensVen]).await;
+    async fn bl_update_resource_without_ven_id_keeps_it(db: PgPool) {
+        let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensBl]).await;
 
-        let (status, problem) = test
-            .request::<Problem>(
+        let (status, resource) = test
+            .request::<Resource>(
                 Method::PUT,
                 "/resources/resource-1",
-                Body::from(
-                    r#"
-                  {
-                    "resourceName":"updated-resource",
-                    "venID": "ven-1",
-                    "clientID": "ven-1-client-id",
-                    "targets": ["group-3"],
-                    "objectType": "BL_RESOURCE_REQUEST"
-                  }"#,
-                ),
+                Body::from(r#"{"resourceName": "updated-resource"}"#),
             )
             .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(
-            problem.detail,
-            Some(
-                "Did receive a BL_RESOURCE_REQUEST, but user is authenticated as a VEN client"
-                    .to_string()
-            )
-        );
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(resource.content.ven_id, Some("ven-1".parse().unwrap()));
+    }
+
+    #[sqlx::test(fixtures("vens", "resources"))]
+    async fn ven_cannot_update_resource_with_bl_only_fields(db: PgPool) {
+        let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensVen]).await;
+
+        for (update, detail) in [
+            (
+                r#"{"resourceName": "updated-resource", "clientID": "ven-1-client-id"}"#,
+                "A VEN client must not provide a clientID",
+            ),
+            (
+                r#"{"resourceName": "updated-resource", "venID": "ven-1"}"#,
+                "A VEN client must not provide a venID",
+            ),
+            (
+                r#"{"resourceName": "updated-resource", "targets": ["group-3"]}"#,
+                "A VEN client must not provide targets",
+            ),
+        ] {
+            let (status, problem) = test
+                .request::<Problem>(Method::PUT, "/resources/resource-1", Body::from(update))
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{update}");
+            assert_eq!(problem.detail.as_deref(), Some(detail));
+        }
     }
 
     #[sqlx::test(fixtures("vens", "resources"))]
@@ -696,8 +801,7 @@ mod test {
                   {
                     "resourceName":"resource-1-name",
                     "venID": "ven-2",
-                    "clientID": "ven-1-client-id",
-                    "objectType": "BL_RESOURCE_REQUEST"
+                    "clientID": "ven-1-client-id"
                   }"#,
                 ),
             )
@@ -732,13 +836,18 @@ mod test {
                     r#"
                   {
                     "resourceName":"new-resource",
-                    "objectType": "VEN_RESOURCE_REQUEST"
+                    "targets": null
                   }"#,
                 ),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(resource.content.resource_name, "new-resource");
+        assert_eq!(resource.content.ven_id, Some("ven-1".parse().unwrap()));
+        assert_eq!(
+            resource.content.client_id,
+            Some("ven-1-client-id".parse().unwrap())
+        );
     }
 
     #[sqlx::test(fixtures("vens"))]
@@ -752,8 +861,7 @@ mod test {
                 Body::from(
                     r#"
                   {
-                    "resourceName":"new-resource",
-                    "objectType": "VEN_RESOURCE_REQUEST"
+                    "resourceName":"new-resource"
                   }"#,
                 ),
             )
@@ -766,8 +874,8 @@ mod test {
     }
 
     #[sqlx::test(fixtures("vens"))]
-    async fn bl_cannot_send_ven_add_resource(db: PgPool) {
-        let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensBl]).await;
+    async fn ven_cannot_add_resource_to_other_ven(db: PgPool) {
+        let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensVen]).await;
 
         let (status, problem) = test
             .request::<Problem>(
@@ -777,41 +885,16 @@ mod test {
                     r#"
                   {
                     "resourceName":"new-resource",
-                    "objectType": "VEN_RESOURCE_REQUEST"
+                    "venID": "ven-2"
                   }"#,
                 ),
             )
             .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(
-            problem.detail,
-            Some(
-                "Did receive a VEN_RESOURCE_REQUEST, but user is authenticated as a BL client"
-                    .to_string()
-            )
+            problem.detail.as_deref(),
+            Some("A VEN client must not provide a venID")
         );
-    }
-
-    #[sqlx::test(fixtures("vens"))]
-    async fn ven_cannot_add_resource_to_other_ven(db: PgPool) {
-        let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensVen]).await;
-
-        let (status, resource) = test
-            .request::<Resource>(
-                Method::POST,
-                "/resources",
-                Body::from(
-                    r#"
-                  {
-                    "resourceName":"new-resource",
-                    "venID": "ven-2",
-                    "objectType": "VEN_RESOURCE_REQUEST"
-                  }"#,
-                ),
-            )
-            .await;
-        assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(resource.content.ven_id.as_str(), "ven-1");
     }
 
     #[sqlx::test(fixtures("vens", "resources"))]
@@ -831,15 +914,15 @@ mod test {
                     r#"
                   {
                     "resourceName":"updated-resource",
-                    "targets": ["group-3"],
-                    "objectType": "VEN_RESOURCE_REQUEST"
+                    "targets": []
                   }"#,
                 ),
             )
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(resource.content.resource_name, "updated-resource");
-        // VENs are not allowed to update the targets of their resources
+        assert_eq!(resource.content.ven_id, Some("ven-1".parse().unwrap()));
+        // The VTN keeps the targets the BL assigned
         assert_eq!(
             resource.content.targets,
             vec![
@@ -866,14 +949,7 @@ mod test {
             .request::<Problem>(
                 Method::PUT,
                 "/resources/resource-2",
-                Body::from(
-                    r#"
-                  {
-                    "resourceName":"updated-resource",
-                    "targets": ["group-3"],
-                    "objectType": "VEN_RESOURCE_REQUEST"
-                  }"#,
-                ),
+                Body::from(r#"{"resourceName":"updated-resource"}"#),
             )
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
@@ -883,53 +959,14 @@ mod test {
     async fn nonexistent_ven_cannot_update_resource(db: PgPool) {
         let test = ApiTest::new(db, "nonexistent", vec![Scope::WriteVensVen]).await;
 
-        let (status, problem) = test
+        let (status, _) = test
             .request::<Problem>(
                 Method::PUT,
                 "/resources/resource-1",
-                Body::from(
-                    r#"
-                  {
-                    "resourceName":"updated-resource",
-                    "targets": ["group-3"],
-                    "objectType": "VEN_RESOURCE_REQUEST"
-                  }"#,
-                ),
+                Body::from(r#"{"resourceName":"updated-resource"}"#),
             )
             .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(
-            problem.detail,
-            Some("No VEN object associated with this clientID".to_string())
-        );
-    }
-
-    #[sqlx::test(fixtures("vens", "resources"))]
-    async fn bl_cannot_send_ven_update_resource(db: PgPool) {
-        let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensBl]).await;
-
-        let (status, problem) = test
-            .request::<Problem>(
-                Method::PUT,
-                "/resources/resource-1",
-                Body::from(
-                    r#"
-                  {
-                    "resourceName":"updated-resource",
-                    "targets": ["group-3"],
-                    "objectType": "VEN_RESOURCE_REQUEST"
-                  }"#,
-                ),
-            )
-            .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(
-            problem.detail,
-            Some(
-                "Did receive a VEN_RESOURCE_REQUEST, but user is authenticated as a BL client"
-                    .to_string()
-            )
-        );
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test(fixtures("vens", "resources"))]
@@ -970,18 +1007,18 @@ mod test {
         let test = ApiTest::new(db, "test-client", vec![Scope::ReadAll, Scope::WriteVensVen]).await;
 
         let resources = [
-            ResourceRequest::VenResourceRequest(VenResourceRequest {
-                resource_name: "".to_string(),
-                attributes: None,
-            }),
-            ResourceRequest::VenResourceRequest(VenResourceRequest {
-                resource_name: "This is more than 128 characters long and should be \
-                                rejected This is more than \
-                                128 characters long and should be rejected asdfasd"
-                    .to_string(),
-                attributes: None,
-            }),
-        ];
+            "",
+            "This is more than 128 characters long and should be \
+             rejected This is more than \
+             128 characters long and should be rejected asdfasd",
+        ]
+        .map(|resource_name| ResourceRequest {
+            resource_name: resource_name.to_string(),
+            targets: vec![],
+            ven_id: None,
+            client_id: None,
+            attributes: vec![],
+        });
 
         for resource in &resources {
             let (status, error) = test
