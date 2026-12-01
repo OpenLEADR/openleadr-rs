@@ -1,6 +1,6 @@
-use crate::{ClientKind, ClientRef, Result};
+use crate::{BusinessLogic, ClientKind, ClientRef, Result, VirtualEndNode};
 use chrono::{DateTime, Utc};
-use openleadr_wire::resource::{BlResourceRequest, Resource, ResourceId, ResourceRequest};
+use openleadr_wire::resource::{Resource, ResourceId, ResourceRequest};
 use std::sync::Arc;
 
 /// A client for interacting with the data in a specific resource stored as a child element of a VEN
@@ -11,6 +11,32 @@ use std::sync::Arc;
 pub struct ResourceClient<K> {
     client: Arc<ClientRef<K>>,
     data: Resource,
+}
+
+impl ResourceClient<VirtualEndNode> {
+    /// Stores any modifications made to the resource content at the VTN
+    /// and refreshes the data stored locally with the returned VTN data.
+    ///
+    /// A VEN client may not provide the `clientID`, `venID`, and `targets`,
+    /// so they are left out of the request, and the VTN keeps the current ones.
+    pub async fn update(&mut self) -> Result<()> {
+        let request = ResourceRequest {
+            client_id: None,
+            ven_id: None,
+            targets: vec![],
+            ..self.data.content.clone()
+        };
+        self.update_with(&request).await
+    }
+}
+
+impl ResourceClient<BusinessLogic> {
+    /// Stores any modifications made to the resource content at the VTN
+    /// and refreshes the data stored locally with the returned VTN data
+    pub async fn update(&mut self) -> Result<()> {
+        let request = self.data.content.clone();
+        self.update_with(&request).await
+    }
 }
 
 impl<K: ClientKind> ResourceClient<K> {
@@ -37,26 +63,21 @@ impl<K: ClientKind> ResourceClient<K> {
     }
 
     /// Read the content of the resource
-    pub fn content(&self) -> &BlResourceRequest {
+    pub fn content(&self) -> &ResourceRequest {
         &self.data.content
     }
 
     /// Modify the data of the resource.
-    /// Make sure to call [`update`](Self::update)
+    /// Make sure to call `update`
     /// after your modifications to store them on the VTN.
-    pub fn content_mut(&mut self) -> &mut BlResourceRequest {
+    pub fn content_mut(&mut self) -> &mut ResourceRequest {
         &mut self.data.content
     }
 
-    /// Stores any modifications made to the resource content at the VTN
-    /// and refreshes the data stored locally with the returned VTN data
-    pub async fn update(&mut self) -> Result<()> {
+    async fn update_with(&mut self, request: &ResourceRequest) -> Result<()> {
         self.data = self
             .client
-            .put(
-                &format!("resources/{}", self.id()),
-                &ResourceRequest::BlResourceRequest(self.data.content.clone()),
-            )
+            .put(&format!("resources/{}", self.id()), request)
             .await?;
         Ok(())
     }

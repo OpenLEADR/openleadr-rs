@@ -336,14 +336,18 @@ async fn privacy_filter_object(
             }
         }
         AnyObject::Ven(ven) => {
-            if &ven.content.client_id == client_id && claims.has_scope(Scope::ReadVenObjects) {
+            if ven.content.client_id.as_ref() == Some(client_id)
+                && claims.has_scope(Scope::ReadVenObjects)
+            {
                 Some(object.clone())
             } else {
                 None
             }
         }
         AnyObject::Resource(resource) => {
-            if &resource.client_id == client_id && claims.has_scope(Scope::ReadVenObjects) {
+            if resource.content.client_id.as_ref() == Some(client_id)
+                && claims.has_scope(Scope::ReadVenObjects)
+            {
                 Some(object.clone())
             } else {
                 None
@@ -506,11 +510,15 @@ async fn publish_mqtt_push_by_targets(
         .await
     {
         for ven in vens {
+            // The VTN always stores a clientID with a VEN object
+            let Some(client_id) = &ven.content.client_id else {
+                continue;
+            };
             if let Some(object) = privacy_filter_object(
                 &notification.object,
                 privacy,
-                &ven.content.client_id,
-                &Claims::temporary_claims_for_mqtt_ven(&ven),
+                client_id,
+                &Claims::temporary_claims_for_mqtt_ven(client_id),
             )
             .await
             {
@@ -582,13 +590,16 @@ async fn notify_mqtt(
                     &format!("resources/{operation_str}"),
                 )
                 .await;
-                publish_mqtt_push(
-                    mqtt_state,
-                    mqtt_notification.clone(),
-                    mqtt_push_notification.clone(),
-                    &format!("vens/{}/resources/{operation_str}", resource.content.ven_id),
-                )
-                .await;
+                // The VTN always stores a venID with a resource
+                if let Some(ven_id) = &resource.content.ven_id {
+                    publish_mqtt_push(
+                        mqtt_state,
+                        mqtt_notification.clone(),
+                        mqtt_push_notification.clone(),
+                        &format!("vens/{ven_id}/resources/{operation_str}"),
+                    )
+                    .await;
+                }
             }
             AnyObject::ResourceGroup(_) => {
                 publish_mqtt_push(
@@ -973,14 +984,14 @@ mod test {
         problem::Problem,
         program::ProgramRequest,
         report::ReportRequest,
-        resource::{BlResourceRequest, Resource, ResourceRequest},
+        resource::{Resource, ResourceRequest},
         resource_group::ResourceGroupId,
         subscription::{
             AnyObject, MqttPushNotification, Notification, NotificationMechanism, Operation,
             Subscription, SubscriptionObjectOperation, SubscriptionRequest,
         },
         target::Target,
-        ven::{BlVenRequest, VenId, VenRequest},
+        ven::{VenId, VenRequest},
     };
     use paho_mqtt::QoS;
     use reqwest::{Method, StatusCode};
@@ -1112,7 +1123,7 @@ mod test {
     impl Crud for TestVenCrud {
         type Type = Ven;
         type Id = VenId;
-        type NewType = BlVenRequest;
+        type NewType = VenRequest;
         type Error = AppError;
         type Filter = api::ven::QueryParams;
         type PermissionFilter = Option<ClientId>;
@@ -1890,12 +1901,12 @@ mod test {
             id: "report_id".parse().unwrap(),
             created_date_time: DateTime::from_timestamp_nanos(15_000_000),
             modification_date_time: DateTime::from_timestamp_nanos(15_000_000),
-            client_id: "test_client_id".parse().unwrap(),
-            content: BlResourceRequest {
+            content: ResourceRequest {
                 targets: vec!["test_target_2".parse().unwrap()],
                 resource_name: "resource_name".into(),
-                ven_id: "ven_id".parse().unwrap(),
-                attributes: None,
+                ven_id: Some("ven_id".parse().unwrap()),
+                client_id: Some("test_client_id".parse().unwrap()),
+                attributes: vec![],
             },
         });
         let no_scope_result = privacy_filter_object(
@@ -1997,11 +2008,11 @@ mod test {
             id: "report_id".parse().unwrap(),
             created_date_time: DateTime::from_timestamp_nanos(15_000_000),
             modification_date_time: DateTime::from_timestamp_nanos(15_000_000),
-            content: BlVenRequest {
-                client_id: "test_client_id".parse().unwrap(),
+            content: VenRequest {
+                client_id: Some("test_client_id".parse().unwrap()),
                 targets: vec!["test_target_2".parse().unwrap()],
                 ven_name: "ven name".into(),
-                attributes: None,
+                attributes: vec![],
             },
         });
         let no_scope_result = privacy_filter_object(
@@ -2265,12 +2276,12 @@ mod test {
                 Method::POST,
                 "/vens",
                 Body::from(
-                    serde_json::to_vec(&VenRequest::BlVenRequest(BlVenRequest {
-                        client_id: "ven-100-client-id".parse().unwrap(),
+                    serde_json::to_vec(&VenRequest {
+                        client_id: Some("ven-100-client-id".parse().unwrap()),
                         targets: vec!["target-1".parse().unwrap()],
                         ven_name: "ven-100".to_owned(),
-                        attributes: None,
-                    }))
+                        attributes: vec![],
+                    })
                     .unwrap(),
                 ),
             )
@@ -2351,12 +2362,13 @@ mod test {
                 Method::POST,
                 "/resources",
                 Body::from(
-                    serde_json::to_vec(&ResourceRequest::BlResourceRequest(BlResourceRequest {
+                    serde_json::to_vec(&ResourceRequest {
                         targets: vec![],
                         resource_name: "my_resource100".to_string(),
-                        ven_id: ven.id.clone(),
-                        attributes: None,
-                    }))
+                        ven_id: Some(ven.id.clone()),
+                        client_id: None,
+                        attributes: vec![],
+                    })
                     .unwrap(),
                 ),
             )

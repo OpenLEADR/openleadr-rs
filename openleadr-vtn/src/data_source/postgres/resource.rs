@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use openleadr_wire::{
     ClientId,
-    resource::{BlResourceRequest, Resource, ResourceId},
+    resource::{Resource, ResourceId, ResourceRequest},
     target::Target,
     ven::VenId,
 };
@@ -19,6 +19,9 @@ impl ResourceCrud for PgResourceStorage {}
 pub(crate) struct PgResourceStorage {
     db: PgPool,
 }
+
+const CLIENT_ID_MISMATCH: &str =
+    "The clientID of a resource must match the clientID of the VEN it belongs to";
 
 impl From<PgPool> for PgResourceStorage {
     fn from(db: PgPool) -> Self {
@@ -44,7 +47,7 @@ impl TryFrom<PostgresResource> for Resource {
     #[tracing::instrument(name = "TryFrom<PostgresResource> for Resource")]
     fn try_from(value: PostgresResource) -> Result<Self, Self::Error> {
         let attributes = match value.attributes {
-            None => None,
+            None => vec![],
             Some(t) => serde_json::from_value(t)
                 .inspect_err(|err| {
                     error!(
@@ -57,12 +60,12 @@ impl TryFrom<PostgresResource> for Resource {
 
         Ok(Self {
             id: value.id.parse()?,
-            client_id: value.client_id.parse()?,
             created_date_time: value.created_date_time,
             modification_date_time: value.modification_date_time,
-            content: BlResourceRequest {
+            content: ResourceRequest {
                 resource_name: value.resource_name,
-                ven_id: value.ven_id.parse()?,
+                ven_id: Some(value.ven_id.parse()?),
+                client_id: Some(value.client_id.parse()?),
                 attributes,
                 targets: value.targets,
             },
@@ -74,7 +77,7 @@ impl TryFrom<PostgresResource> for Resource {
 impl Crud for PgResourceStorage {
     type Type = Resource;
     type Id = ResourceId;
-    type NewType = BlResourceRequest;
+    type NewType = ResourceRequest;
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;
@@ -85,6 +88,26 @@ impl Crud for PgResourceStorage {
         new: Self::NewType,
         _client_id: &Self::PermissionFilter,
     ) -> Result<Self::Type, Self::Error> {
+        let Some(ven_id) = &new.ven_id else {
+            return Err(AppError::BadRequest("A resource requires a venID"));
+        };
+
+        if let Some(client_id) = &new.client_id {
+            let ven_client_id = sqlx::query_scalar!(
+                r#"
+                SELECT client_id FROM ven WHERE id = $1
+                "#,
+                ven_id.as_str()
+            )
+            .fetch_optional(&self.db)
+            .await?;
+
+            // If the VEN doesn't exist, the insert below fails on the foreign key
+            if ven_client_id.is_some_and(|ven_client_id| ven_client_id != client_id.as_str()) {
+                return Err(AppError::BadRequest(CLIENT_ID_MISMATCH));
+            }
+        }
+
         let resource: Resource = sqlx::query_as!(
             PostgresResource,
             r#"
@@ -111,8 +134,8 @@ impl Crud for PgResourceStorage {
                      JOIN ven v ON v.id = new_resource.ven_id;
             "#,
             new.resource_name,
-            new.ven_id.as_str(),
-            to_json_value(new.attributes)?,
+            ven_id.as_str(),
+            to_json_value(Some(new.attributes))?,
             new.targets as _,
         )
         .fetch_one(&self.db)
@@ -206,22 +229,33 @@ impl Crud for PgResourceStorage {
     ) -> Result<Self::Type, Self::Error> {
         let mut tx = self.db.begin().await?;
 
-        let old_ven_id = sqlx::query_scalar!(
+        let old = sqlx::query!(
             r#"
-            SELECT ven_id FROM resource WHERE id = $1
+            SELECT r.ven_id, v.client_id
+            FROM resource r
+                JOIN ven v ON v.id = r.ven_id
+            WHERE r.id = $1
             "#,
             id.as_str()
         )
         .fetch_one(&mut *tx)
         .await?;
 
-        if old_ven_id != new.ven_id.as_str() {
+        if let Some(new_ven_id) = &new.ven_id
+            && old.ven_id != new_ven_id.as_str()
+        {
             let error = "Tried to update `ven_id` of resource. \
             This is not allowed in the current version of openLEADR as the specification is not quite \
             clear about if that should be allowed. If you disagree with that interpretation, please open \
             an issue on GitHub.";
             error!(resource_id = id.as_str(), "{}", error);
             return Err(Self::Error::BadRequest(error));
+        }
+
+        if let Some(new_client_id) = &new.client_id
+            && old.client_id != new_client_id.as_str()
+        {
+            return Err(Self::Error::BadRequest(CLIENT_ID_MISMATCH));
         }
 
         let resource: Resource = sqlx::query_as!(
@@ -248,7 +282,7 @@ impl Crud for PgResourceStorage {
             "#,
             id.as_str(),
             new.resource_name,
-            to_json_value(new.attributes)?,
+            to_json_value(Some(new.attributes))?,
             new.targets as _,
             client_id as _
         )
@@ -387,7 +421,10 @@ mod test {
             .unwrap();
         assert_eq!(resources.len(), 1);
         assert_eq!(resources[0].content.resource_name, "resource-1-name");
-        assert_eq!(resources[0].client_id, "ven-1-client-id".parse().unwrap());
+        assert_eq!(
+            resources[0].content.client_id,
+            Some("ven-1-client-id".parse().unwrap())
+        );
 
         // Ensure a client cannot see resources of another client
         let resources = repo

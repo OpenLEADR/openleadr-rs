@@ -11,7 +11,8 @@ use validator::Validate;
 
 use openleadr_wire::{
     subscription::{AnyObject, Operation},
-    ven::{BlVenRequest, Ven, VenId, VenRequest},
+    values_map::ValuesMap,
+    ven::{Ven, VenId, VenRequest},
 };
 
 use crate::{
@@ -77,26 +78,18 @@ pub async fn add(
     ValidatedJson(new_ven): ValidatedJson<VenRequest>,
 ) -> Result<(StatusCode, Json<Ven>), AppError> {
     let ven = if user.has_scope(Scope::WriteVensBl) {
-        let VenRequest::BlVenRequest(new_ven) = new_ven else {
-            return Err(AppError::BadRequest(
-                "Did receive a VEN_VEN_REQUEST, but user is authenticated as a BL client",
-            ));
-        };
         ven_source.create(new_ven, &None).await?
     } else if user.has_scope(Scope::WriteVensVen) {
-        let VenRequest::VenVenRequest(new_ven) = new_ven else {
-            return Err(AppError::BadRequest(
-                "Did receive a BL_VEN_REQUEST, but user is authenticated as a VEN client",
-            ));
-        };
-        let new_ven = BlVenRequest {
-            client_id: user.client_id()?,
-            // There cannot be another VEN object with the user.client_id() yet and a VEN isn't
-            // allowed to assign its own targets. Therefore, we have to initialize the targets with an empty
-            // vector.
+        let VenClientVenRequest {
+            ven_name,
+            attributes,
+        } = new_ven.try_into()?;
+        let new_ven = VenRequest {
+            ven_name,
+            client_id: Some(user.client_id()?),
+            // There cannot be a VEN object for this client yet, so there are no targets to keep
             targets: vec![],
-            ven_name: new_ven.ven_name,
-            attributes: new_ven.attributes,
+            attributes,
         };
         ven_source.create(new_ven, &Some(user.client_id()?)).await?
     } else {
@@ -131,26 +124,20 @@ pub async fn edit(
     ValidatedJson(update): ValidatedJson<VenRequest>,
 ) -> AppResponse<Ven> {
     let ven = if user.has_scope(Scope::WriteVensBl) {
-        let VenRequest::BlVenRequest(update) = update else {
-            return Err(AppError::BadRequest(
-                "Did receive a VEN_VEN_REQUEST, but user is authenticated as a BL client",
-            ));
-        };
         ven_source.update(&id, update, &None).await?
     } else if user.has_scope(Scope::WriteVensVen) {
-        let VenRequest::VenVenRequest(update) = update else {
-            return Err(AppError::BadRequest(
-                "Did receive a BL_VEN_REQUEST, but user is authenticated as a VEN client",
-            ));
-        };
+        let VenClientVenRequest {
+            ven_name,
+            attributes,
+        } = update.try_into()?;
         let org_ven = ven_source.retrieve(&id, &Some(user.client_id()?)).await?;
 
-        let update = BlVenRequest {
+        let update = VenRequest {
+            ven_name,
             client_id: org_ven.content.client_id,
-            // VEN clients are not allowed to change their targets
+            // Keep the targets the BL assigned
             targets: org_ven.content.targets,
-            ven_name: update.ven_name,
-            attributes: update.attributes,
+            attributes,
         };
         ven_source
             .update(&id, update, &Some(user.client_id()?))
@@ -222,6 +209,43 @@ pub async fn delete(
     Ok(Json(deleted_ven.ven))
 }
 
+/// The fields of a [`VenRequest`] that a VEN client may provide,
+/// see the OpenADR 3 Definition, section "VEN Created Object Privacy".
+pub(crate) struct VenClientVenRequest {
+    pub(crate) ven_name: String,
+    pub(crate) attributes: Vec<ValuesMap>,
+}
+
+impl TryFrom<VenRequest> for VenClientVenRequest {
+    type Error = AppError;
+
+    /// Fails with 403 Forbidden if the request contains a field only a BL may provide.
+    /// Empty `targets` pass, as they may result from deserializing `null`.
+    fn try_from(request: VenRequest) -> Result<Self, Self::Error> {
+        // Exhaustive on purpose: a new field in `VenRequest` must be handled here
+        let VenRequest {
+            ven_name,
+            client_id,
+            targets,
+            attributes,
+        } = request;
+
+        if client_id.is_some() {
+            return Err(AppError::Forbidden(
+                "A VEN client must not provide a clientID",
+            ));
+        }
+        if !targets.is_empty() {
+            return Err(AppError::Forbidden("A VEN client must not provide targets"));
+        }
+
+        Ok(Self {
+            ven_name,
+            attributes,
+        })
+    }
+}
+
 #[derive(Deserialize, Validate, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryParams {
@@ -245,11 +269,7 @@ fn get_50() -> i64 {
 mod tests {
     use crate::{api::test::ApiTest, jwt::Scope};
     use axum::{body::Body, http::StatusCode};
-    use openleadr_wire::{
-        Ven,
-        problem::Problem,
-        ven::{BlVenRequest, VenRequest, VenVenRequest},
-    };
+    use openleadr_wire::{Ven, problem::Problem, ven::VenRequest};
     use reqwest::Method;
     use sqlx::PgPool;
 
@@ -313,7 +333,6 @@ mod tests {
                     Body::from(
                         r#"
                         {
-                          "objectType": "BL_VEN_REQUEST",
                           "clientID": "new-ven-client-id",
                           "venName": "new-ven-name"
                         }"#,
@@ -343,7 +362,6 @@ mod tests {
                     Body::from(
                         r#"
                         {
-                          "objectType": "BL_VEN_REQUEST",
                           "clientID": "ven-1-client-id",
                           "venName": "ven-1-name"
                         }"#,
@@ -535,13 +553,18 @@ mod tests {
         )
         .await;
 
-        let new_ven = r#"{"venName":"new-ven", "objectType": "VEN_VEN_REQUEST"}"#;
+        let new_ven = r#"{"venName":"new-ven"}"#;
         let (status, ven) = test
             .request::<Ven>(Method::POST, "/vens", Body::from(new_ven))
             .await;
 
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(ven.content.ven_name, "new-ven");
+        assert_eq!(
+            ven.content.client_id,
+            Some("test-client".parse().unwrap()),
+            "the VTN writes the clientID from the token"
+        );
 
         let ven_id = ven.id.as_str();
 
@@ -551,7 +574,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(ven.id.as_str(), ven_id);
 
-        let new_ven = r#"{"venName":"new-ven-2", "objectType": "VEN_VEN_REQUEST"}"#;
+        let new_ven = r#"{"venName":"new-ven-2"}"#;
         let (status, ven) = test
             .request::<Ven>(Method::PUT, &format!("/vens/{ven_id}"), Body::from(new_ven))
             .await;
@@ -579,7 +602,6 @@ mod tests {
         let new_ven = r#"
             {
               "venName":"new-ven",
-              "objectType": "BL_VEN_REQUEST",
               "clientID": "new-ven-client-id",
               "targets": ["group-1", "private-value"]
             }"#;
@@ -589,7 +611,10 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(ven.content.ven_name, "new-ven");
-        assert_eq!(ven.content.client_id.as_str(), "new-ven-client-id");
+        assert_eq!(
+            ven.content.client_id,
+            Some("new-ven-client-id".parse().unwrap())
+        );
         assert_eq!(
             ven.content.targets,
             vec!["group-1".parse().unwrap(), "private-value".parse().unwrap()]
@@ -597,51 +622,58 @@ mod tests {
     }
 
     #[sqlx::test(fixtures("users", "vens"))]
-    async fn ven_cannot_send_bl_add_ven_request(db: PgPool) {
+    async fn ven_cannot_add_ven_with_bl_only_fields(db: PgPool) {
         let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensVen]).await;
 
-        let new_ven = r#"
-            {
-              "venName":"new-ven",
-              "objectType": "BL_VEN_REQUEST",
-              "clientID": "new-ven-client-id",
-              "targets": ["group-1", "private-value"]
-            }"#;
-        let (status, problem) = test
-            .request::<Problem>(Method::POST, "/vens", Body::from(new_ven))
-            .await;
+        for (new_ven, detail) in [
+            (
+                r#"{"venName": "new-ven", "clientID": "test-client"}"#,
+                "A VEN client must not provide a clientID",
+            ),
+            (
+                r#"{"venName": "new-ven", "targets": ["group-1"]}"#,
+                "A VEN client must not provide targets",
+            ),
+        ] {
+            let (status, problem) = test
+                .request::<Problem>(Method::POST, "/vens", Body::from(new_ven))
+                .await;
 
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(
-            problem.detail,
-            Some(
-                "Did receive a BL_VEN_REQUEST, but user is authenticated as a VEN client"
-                    .to_string()
-            )
-        )
+            assert_eq!(status, StatusCode::FORBIDDEN, "{new_ven}");
+            assert_eq!(problem.detail.as_deref(), Some(detail));
+        }
     }
 
     #[sqlx::test(fixtures("users", "vens"))]
-    async fn bl_cannot_send_ven_add_ven_request(db: PgPool) {
+    async fn ven_can_add_ven_with_null_or_empty_targets(db: PgPool) {
+        for (client_id, new_ven) in [
+            ("client-a", r#"{"venName": "ven-a", "targets": null}"#),
+            ("client-b", r#"{"venName": "ven-b", "targets": []}"#),
+        ] {
+            let test = ApiTest::new(db.clone(), client_id, vec![Scope::WriteVensVen]).await;
+            let (status, ven) = test
+                .request::<Ven>(Method::POST, "/vens", Body::from(new_ven))
+                .await;
+
+            assert_eq!(status, StatusCode::CREATED, "{new_ven}");
+            assert!(ven.content.targets.is_empty());
+        }
+    }
+
+    #[sqlx::test(fixtures("users", "vens"))]
+    async fn bl_cannot_add_ven_without_client_id(db: PgPool) {
         let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensBl]).await;
 
-        let new_ven = r#"
-            {
-              "venName":"new-ven",
-              "objectType": "VEN_VEN_REQUEST"
-            }"#;
+        let new_ven = r#"{"venName": "new-ven"}"#;
         let (status, problem) = test
             .request::<Problem>(Method::POST, "/vens", Body::from(new_ven))
             .await;
 
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(
-            problem.detail,
-            Some(
-                "Did receive a VEN_VEN_REQUEST, but user is authenticated as a BL client"
-                    .to_string()
-            )
-        )
+            problem.detail.as_deref(),
+            Some("A VEN object requires a clientID")
+        );
     }
 
     #[sqlx::test(fixtures("users", "vens"))]
@@ -651,7 +683,6 @@ mod tests {
         let new_ven = r#"
             {
               "venName":"updated",
-              "objectType": "BL_VEN_REQUEST",
               "clientID": "ven-1-client-id",
               "targets": ["group-2"]
             }"#;
@@ -661,7 +692,10 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(ven.content.ven_name, "updated");
-        assert_eq!(ven.content.client_id.as_str(), "ven-1-client-id");
+        assert_eq!(
+            ven.content.client_id,
+            Some("ven-1-client-id".parse().unwrap())
+        );
         assert_eq!(ven.content.targets, vec!["group-2".parse().unwrap()]);
 
         let (status, ven) = test
@@ -677,7 +711,7 @@ mod tests {
         // See also https://github.com/oadr3-org/specification/issues/374
         let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensVen]).await;
 
-        let new_ven = r#"{"venName":"new-ven", "objectType": "VEN_VEN_REQUEST"}"#;
+        let new_ven = r#"{"venName":"new-ven"}"#;
         let (status, problem) = test
             .request::<Problem>(Method::POST, "/vens", Body::from(new_ven))
             .await;
@@ -693,7 +727,6 @@ mod tests {
         let new_ven = r#"
           {
             "venName":"new-ven",
-            "objectType": "BL_VEN_REQUEST",
             "clientID": "ven-1-client-id"
           }"#;
         let (status, problem) = test
@@ -705,62 +738,48 @@ mod tests {
     }
 
     #[sqlx::test(fixtures("users", "vens", "resources"))]
-    async fn ven_cannot_send_bl_update_ven(db: PgPool) {
+    async fn ven_cannot_update_ven_with_client_id(db: PgPool) {
         let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensVen]).await;
 
+        // Sending back the object as read, without removing the clientID, is forbidden too
         let updated_ven = r#"
             {
               "venName":"updated-name",
-              "objectType": "BL_VEN_REQUEST",
-               "targets": ["group-2"],
-               "clientID": "ven-1-client-id"
+              "clientID": "ven-1-client-id"
             }"#;
         let (status, problem) = test
             .request::<Problem>(Method::PUT, "/vens/ven-1", Body::from(updated_ven))
             .await;
 
-        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(
-            problem.detail,
-            Some(
-                "Did receive a BL_VEN_REQUEST, but user is authenticated as a VEN client"
-                    .to_string()
-            )
-        )
+            problem.detail.as_deref(),
+            Some("A VEN client must not provide a clientID")
+        );
     }
 
     #[sqlx::test(fixtures("users", "vens", "resources"))]
-    async fn bl_cannot_send_ven_update_ven(db: PgPool) {
-        let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensBl]).await;
+    async fn bl_can_edit_ven_without_client_id(db: PgPool) {
+        let test = ApiTest::new(db, "test-client", vec![Scope::WriteVensBl]).await;
 
-        let updated_ven = r#"
-            {
-              "venName":"updated-name",
-              "objectType": "VEN_VEN_REQUEST"
-            }"#;
-        let (status, problem) = test
-            .request::<Problem>(Method::PUT, "/vens/ven-1", Body::from(updated_ven))
+        let updated_ven = r#"{"venName":"updated-name"}"#;
+        let (status, ven) = test
+            .request::<Ven>(Method::PUT, "/vens/ven-1", Body::from(updated_ven))
             .await;
 
-        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(ven.content.ven_name, "updated-name");
         assert_eq!(
-            problem.detail,
-            Some(
-                "Did receive a VEN_VEN_REQUEST, but user is authenticated as a BL client"
-                    .to_string()
-            )
-        )
+            ven.content.client_id,
+            Some("ven-1-client-id".parse().unwrap())
+        );
     }
 
     #[sqlx::test(fixtures("users", "vens"))]
     async fn ven_cannot_update_other_ven(db: PgPool) {
         let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensVen]).await;
 
-        let updated_ven = r#"
-            {
-              "venName":"updated-name",
-              "objectType": "VEN_VEN_REQUEST"
-            }"#;
+        let updated_ven = r#"{"venName":"updated-name"}"#;
         let (status, _) = test
             .request::<Problem>(Method::PUT, "/vens/ven-2", Body::from(updated_ven))
             .await;
@@ -775,19 +794,40 @@ mod tests {
         let updated_ven = r#"
             {
               "venName":"updated-name",
-              "objectType": "VEN_VEN_REQUEST",
-               "targets": ["group-2"]
+              "targets": ["group-2"]
             }"#;
-        let (status, ven) = test
-            .request::<Ven>(Method::PUT, "/vens/ven-1", Body::from(updated_ven))
+        let (status, problem) = test
+            .request::<Problem>(Method::PUT, "/vens/ven-1", Body::from(updated_ven))
             .await;
 
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(ven.content.ven_name, "updated-name");
+        assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(
-            ven.content.targets,
-            vec!["group-1".parse().unwrap(), "private-value".parse().unwrap()]
+            problem.detail.as_deref(),
+            Some("A VEN client must not provide targets")
         );
+    }
+
+    #[sqlx::test(fixtures("users", "vens", "resources"))]
+    async fn ven_update_keeps_targets(db: PgPool) {
+        let test = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteVensVen]).await;
+
+        for updated_ven in [
+            r#"{"venName": "updated-name"}"#,
+            r#"{"venName": "updated-name", "targets": null}"#,
+            r#"{"venName": "updated-name", "targets": []}"#,
+        ] {
+            let (status, ven) = test
+                .request::<Ven>(Method::PUT, "/vens/ven-1", Body::from(updated_ven))
+                .await;
+
+            assert_eq!(status, StatusCode::OK, "{updated_ven}");
+            assert_eq!(ven.content.ven_name, "updated-name");
+            assert_eq!(
+                ven.content.targets,
+                vec!["group-1".parse().unwrap(), "private-value".parse().unwrap()],
+                "{updated_ven}"
+            );
+        }
     }
 
     #[sqlx::test(fixtures("users", "vens"))]
@@ -797,7 +837,6 @@ mod tests {
         let updated_ven = r#"
             {
               "venName":"updated-name",
-              "objectType": "BL_VEN_REQUEST",
               "targets": ["group-2"],
               "clientID": "ven-1-client-id"
             }"#;
@@ -818,7 +857,6 @@ mod tests {
         let updated_ven = r#"
             {
               "venName":"updated-name",
-              "objectType": "BL_VEN_REQUEST",
               "targets": [],
               "clientID": "ven-2-client-id"
             }"#;
@@ -834,12 +872,19 @@ mod tests {
     async fn name_constraint_validation(db: PgPool) {
         let test = ApiTest::new(db, "test-client", vec![Scope::ReadAll]).await;
 
+        let too_long = "This is more than 128 characters long and should be rejected This is more than 128 characters long and should be rejected asdfasd";
         let vens = [
-            VenRequest::BlVenRequest(BlVenRequest::new("client_id".parse().unwrap(), "".to_string(), None, vec![])),
-            VenRequest::BlVenRequest(BlVenRequest::new("client_id".parse().unwrap(), "This is more than 128 characters long and should be rejected This is more than 128 characters long and should be rejected asdfasd".to_string(), None, vec![])),
-            VenRequest::VenVenRequest(VenVenRequest { attributes: None, ven_name: "".to_string() }),
-            VenRequest::VenVenRequest(VenVenRequest { attributes: None, ven_name: "This is more than 128 characters long and should be rejected This is more than 128 characters long and should be rejected asdfasd".to_string() }),
-        ];
+            (Some("client_id".parse().unwrap()), ""),
+            (Some("client_id".parse().unwrap()), too_long),
+            (None, ""),
+            (None, too_long),
+        ]
+        .map(|(client_id, ven_name)| VenRequest {
+            ven_name: ven_name.to_string(),
+            client_id,
+            targets: vec![],
+            attributes: vec![],
+        });
 
         for ven in &vens {
             let (status, error) = test
