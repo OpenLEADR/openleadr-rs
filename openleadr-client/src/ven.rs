@@ -4,10 +4,10 @@ use crate::{
 use chrono::{DateTime, Utc};
 use openleadr_wire::{
     Ven,
-    resource::{BlResourceRequest, Resource, ResourceId, ResourceRequest, VenResourceRequest},
+    resource::{Resource, ResourceId, ResourceRequest},
     target::Target,
     values_map::ValuesMap,
-    ven::{BlVenRequest, VenId, VenRequest},
+    ven::{VenId, VenRequest},
 };
 use std::{fmt::Display, sync::Arc};
 
@@ -30,12 +30,13 @@ impl VenClient<BusinessLogic> {
             .client
             .post(
                 "resources",
-                &ResourceRequest::BlResourceRequest(BlResourceRequest {
-                    targets,
+                &ResourceRequest {
                     resource_name: name.to_string(),
-                    ven_id: self.data.id.clone(),
-                    attributes,
-                }),
+                    targets,
+                    ven_id: Some(self.data.id.clone()),
+                    client_id: None,
+                    attributes: attributes.unwrap_or_default(),
+                },
             )
             .await?;
         Ok(ResourceClient::from_resource(
@@ -56,16 +57,42 @@ impl VenClient<VirtualEndNode> {
             .client
             .post(
                 "resources",
-                &ResourceRequest::VenResourceRequest(VenResourceRequest {
+                &ResourceRequest {
                     resource_name: name.to_string(),
-                    attributes,
-                }),
+                    targets: vec![],
+                    ven_id: None,
+                    client_id: None,
+                    attributes: attributes.unwrap_or_default(),
+                },
             )
             .await?;
         Ok(ResourceClient::from_resource(
             Arc::clone(&self.client),
             resource,
         ))
+    }
+
+    /// Stores any modifications made to the VEN content at the VTN
+    /// and refreshes the data stored locally with the returned VTN data.
+    ///
+    /// A VEN client may not provide the `clientID` and `targets`,
+    /// so they are left out of the request, and the VTN keeps the current ones.
+    pub async fn update(&mut self) -> Result<()> {
+        let request = VenRequest {
+            client_id: None,
+            targets: vec![],
+            ..self.data.content.clone()
+        };
+        self.update_with(&request).await
+    }
+}
+
+impl VenClient<BusinessLogic> {
+    /// Stores any modifications made to the VEN content at the VTN
+    /// and refreshes the data stored locally with the returned VTN data
+    pub async fn update(&mut self) -> Result<()> {
+        let request = self.data.content.clone();
+        self.update_with(&request).await
     }
 }
 
@@ -90,26 +117,21 @@ impl<K: ClientKind> VenClient<K> {
     }
 
     /// Read the content of the VEN
-    pub fn content(&self) -> &BlVenRequest {
+    pub fn content(&self) -> &VenRequest {
         &self.data.content
     }
 
     /// Modify the content of the VEN.
-    /// Make sure to call [`update`](Self::update)
+    /// Make sure to call `update`
     /// after your modifications to store them on the VTN.
-    pub fn content_mut(&mut self) -> &mut BlVenRequest {
+    pub fn content_mut(&mut self) -> &mut VenRequest {
         &mut self.data.content
     }
 
-    /// Stores any modifications made to the VEN content at the VTN
-    /// and refreshes the data stored locally with the returned VTN data
-    pub async fn update(&mut self) -> Result<()> {
+    async fn update_with(&mut self, request: &VenRequest) -> Result<()> {
         self.data = self
             .client
-            .put(
-                &format!("vens/{}", self.id()),
-                &VenRequest::BlVenRequest(self.data.content.clone()),
-            )
+            .put(&format!("vens/{}", self.id()), request)
             .await?;
         Ok(())
     }

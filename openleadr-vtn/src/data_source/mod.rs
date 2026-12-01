@@ -9,11 +9,11 @@ use openleadr_wire::{
     event::{EventId, EventRequest},
     program::{ProgramId, ProgramRequest},
     report::{ReportId, ReportRequest},
-    resource::{BlResourceRequest, Resource, ResourceId},
+    resource::{Resource, ResourceId, ResourceRequest},
     resource_group::{BlResourceGroupRequest, ResourceGroup, ResourceGroupId},
     subscription::{Subscription, SubscriptionId, SubscriptionRequest},
     target::Target,
-    ven::{BlVenRequest, Ven, VenId},
+    ven::{Ven, VenId, VenRequest},
 };
 #[cfg(feature = "postgres")]
 pub use postgres::PostgresStorage;
@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 #[async_trait]
 pub trait VenObjectPrivacy: Send + Sync + 'static {
-    /// Returns the union of the VEN object [`targets`](field@BlVenRequest::targets) with all resources [`targets`](field@BlResourceRequest::targets) of resources that belong to the VEN.
+    /// Returns the union of the VEN object [`targets`](field@VenRequest::targets) with all resources [`targets`](field@ResourceRequest::targets) of resources that belong to the VEN.
     async fn targets_by_client_id(&self, client_id: &ClientId) -> Result<Vec<Target>, AppError>;
 
     async fn resource_group_visible_for_client(
@@ -179,7 +179,7 @@ pub trait VenCrud:
     Crud<
         Type = Ven,
         Id = VenId,
-        NewType = BlVenRequest,
+        NewType = VenRequest,
         Error = AppError,
         Filter = crate::api::ven::QueryParams,
         PermissionFilter = Option<ClientId>,
@@ -192,7 +192,7 @@ pub trait ResourceCrud:
     Crud<
         Type = Resource,
         Id = ResourceId,
-        NewType = BlResourceRequest,
+        NewType = ResourceRequest,
         Error = AppError,
         Filter = crate::api::resource::QueryParams,
         PermissionFilter = Option<ClientId>,

@@ -12,7 +12,7 @@ use openleadr_wire::{
     ClientId,
     resource_group::ResourceGroupId,
     target::Target,
-    ven::{BlVenRequest, Ven, VenId},
+    ven::{Ven, VenId, VenRequest},
 };
 use sqlx::PgPool;
 use std::collections::HashSet;
@@ -47,7 +47,7 @@ impl TryFrom<PostgresVen> for Ven {
     #[tracing::instrument(name = "TryFrom<PostgresVen> for Ven")]
     fn try_from(pg: PostgresVen) -> Result<Self, Self::Error> {
         let attributes = match pg.attributes {
-            None => None,
+            None => vec![],
             Some(t) => serde_json::from_value(t)
                 .inspect_err(|err| {
                     error!(
@@ -62,7 +62,12 @@ impl TryFrom<PostgresVen> for Ven {
             id: pg.id.parse()?,
             created_date_time: pg.created_date_time,
             modification_date_time: pg.modification_date_time,
-            content: BlVenRequest::new(pg.client_id.parse()?, pg.ven_name, attributes, pg.targets),
+            content: VenRequest {
+                ven_name: pg.ven_name,
+                client_id: Some(pg.client_id.parse()?),
+                targets: pg.targets,
+                attributes,
+            },
         })
     }
 }
@@ -71,7 +76,7 @@ impl TryFrom<PostgresVen> for Ven {
 impl Crud for PgVenStorage {
     type Type = Ven;
     type Id = VenId;
-    type NewType = BlVenRequest;
+    type NewType = VenRequest;
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;
@@ -82,6 +87,10 @@ impl Crud for PgVenStorage {
         new: Self::NewType,
         _client_id: &Self::PermissionFilter,
     ) -> Result<Self::Type, Self::Error> {
+        let Some(client_id) = new.client_id else {
+            return Err(AppError::BadRequest("A VEN object requires a clientID"));
+        };
+
         let ven: Ven = sqlx::query_as!(
             PostgresVen,
             r#"
@@ -105,9 +114,9 @@ impl Crud for PgVenStorage {
                 client_id
             "#,
             new.ven_name,
-            to_json_value(new.attributes)?,
+            to_json_value(Some(new.attributes))?,
             new.targets as _,
-            new.client_id as _
+            client_id.as_str()
         )
         .fetch_one(&self.db)
         .await?
@@ -218,7 +227,9 @@ impl Crud for PgVenStorage {
             return Err(Self::Error::NotFound);
         }
 
-        if old.client_id != new.client_id.as_str() {
+        if let Some(new_client_id) = &new.client_id
+            && old.client_id != new_client_id.as_str()
+        {
             let error = "Tried to update `client_id` of VEN. \
                 This is not allowed in the current version of openLEADR as the specification is not quite \
                 clear about if that should be allowed. If you disagree with that interpretation, please open \
@@ -247,7 +258,7 @@ impl Crud for PgVenStorage {
             "#,
             id.as_str(),
             new.ven_name,
-            to_json_value(new.attributes)?,
+            to_json_value(Some(new.attributes))?,
             new.targets as _,
         )
         .fetch_one(&mut *tx)
@@ -411,7 +422,7 @@ mod tests {
     };
     use openleadr_wire::{
         target::Target,
-        ven::{BlVenRequest, Ven},
+        ven::{Ven, VenRequest},
     };
     use sqlx::PgPool;
     use std::str::FromStr;
@@ -432,14 +443,14 @@ mod tests {
             id: "ven-1".parse().unwrap(),
             created_date_time: "2024-07-25 08:31:10.776000 +00:00".parse().unwrap(),
             modification_date_time: "2024-07-25 08:31:10.776000 +00:00".parse().unwrap(),
-            content: BlVenRequest {
-                client_id: "ven-1-client-id".parse().unwrap(),
+            content: VenRequest {
+                client_id: Some("ven-1-client-id".parse().unwrap()),
                 targets: vec![
                     Target::from_str("group-1").unwrap(),
                     Target::from_str("private-value").unwrap(),
                 ],
                 ven_name: "ven-1-name".to_string(),
-                attributes: None,
+                attributes: vec![],
             },
         }
     }
@@ -449,12 +460,12 @@ mod tests {
             id: "ven-2".parse().unwrap(),
             created_date_time: "2024-07-25 08:31:10.776000 +00:00".parse().unwrap(),
             modification_date_time: "2024-07-25 08:31:10.776000 +00:00".parse().unwrap(),
-            content: BlVenRequest::new(
-                "ven-2-client-id".parse().unwrap(),
-                "ven-2-name".to_string(),
-                None,
-                vec!["group-2".parse().unwrap()],
-            ),
+            content: VenRequest {
+                client_id: Some("ven-2-client-id".parse().unwrap()),
+                targets: vec!["group-2".parse().unwrap()],
+                ven_name: "ven-2-name".to_string(),
+                attributes: vec![],
+            },
         }
     }
 
