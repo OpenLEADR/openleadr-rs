@@ -1085,7 +1085,7 @@ mod test {
             &self,
             _id: &Self::Id,
             _permission_filter: &Self::PermissionFilter,
-        ) -> Result<Self::Type, Self::Error> {
+        ) -> Result<Self::DeleteType, Self::Error> {
             unimplemented!()
         }
     }
@@ -1137,7 +1137,7 @@ mod test {
             &self,
             _id: &Self::Id,
             _permission_filter: &Self::PermissionFilter,
-        ) -> Result<Self::Type, Self::Error> {
+        ) -> Result<Self::DeleteType, Self::Error> {
             unimplemented!()
         }
     }

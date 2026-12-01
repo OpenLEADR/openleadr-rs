@@ -11,8 +11,8 @@ use validator::Validate;
 
 use crate::{
     api::{
-        AppResponse, TargetQueryParams, ValidatedJson, ValidatedQuery, subscription,
-        subscription::NotifierState,
+        AppResponse, TargetQueryParams, ValidatedJson, ValidatedQuery,
+        subscription::{self, NotifierState},
     },
     data_source::{EventCrud, ProgramCrud, VenCrud, VenObjectPrivacy},
     error::AppError,
@@ -174,17 +174,29 @@ pub async fn delete(
     let program = program_source.delete(&id, &Some(user.client_id()?)).await?;
     info!(%id, client_id = user.sub, "deleted program");
 
-    subscription::notify(
-        &*ven_source,
-        &*event_source,
-        &*privacy,
-        &notifier_state,
-        Operation::Delete,
-        AnyObject::Program(program.clone()),
-    )
-    .await;
+    let notify = async |object: AnyObject| {
+        subscription::notify(
+            &*ven_source,
+            &*event_source,
+            &*privacy,
+            &notifier_state,
+            Operation::Delete,
+            object,
+        )
+        .await;
+    };
 
-    Ok(Json(program))
+    for report in program.reports.into_iter() {
+        notify(AnyObject::Report(report));
+    }
+
+    for event in program.events.into_iter() {
+        notify(AnyObject::Event(event));
+    }
+
+    notify(AnyObject::Program(program.program.clone()));
+
+    Ok(Json(program.program))
 }
 
 #[derive(Deserialize, Validate, Debug)]
