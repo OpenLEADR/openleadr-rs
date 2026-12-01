@@ -1,7 +1,7 @@
 use crate::{
     api::program::QueryParams,
     data_source::{
-        Crud, ProgramCrud,
+        Crud, DeletedProgram, ProgramCrud,
         postgres::{get_ven_targets, intersection, to_json_value},
     },
     error::AppError,
@@ -116,6 +116,7 @@ impl Crud for PgProgramStorage {
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;
+    type DeleteType = DeletedProgram;
 
     async fn create(
         &self,
@@ -232,7 +233,7 @@ impl Crud for PgProgramStorage {
         &self,
         id: &Self::Id,
         _client_id: &Self::PermissionFilter,
-    ) -> Result<Self::Type, Self::Error> {
+    ) -> Result<Self::DeleteType, Self::Error> {
         Ok(sqlx::query_as!(
             PostgresProgram,
             r#"
