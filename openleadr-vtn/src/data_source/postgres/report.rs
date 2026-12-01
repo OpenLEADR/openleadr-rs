@@ -80,6 +80,7 @@ impl Crud for PgReportStorage {
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;
+    type DeleteType = Report;
 
     async fn create(
         &self,
@@ -218,7 +219,7 @@ impl Crud for PgReportStorage {
         &self,
         id: &Self::Id,
         client_id: &Self::PermissionFilter,
-    ) -> Result<Self::Type, Self::Error> {
+    ) -> Result<Self::DeleteType, Self::Error> {
         let report: Report = sqlx::query_as!(
             PostgresReport,
             r#"

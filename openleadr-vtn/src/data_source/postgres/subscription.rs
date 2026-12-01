@@ -75,6 +75,7 @@ impl Crud for PgSubscriptionStorage {
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;
+    type DeleteType = Subscription;
 
     async fn create(
         &self,
@@ -240,7 +241,7 @@ impl Crud for PgSubscriptionStorage {
         &self,
         id: &Self::Id,
         client_id: &Self::PermissionFilter,
-    ) -> Result<Self::Type, Self::Error> {
+    ) -> Result<Self::DeleteType, Self::Error> {
         Ok(sqlx::query_as!(
             PostgresSubscription,
             r#"

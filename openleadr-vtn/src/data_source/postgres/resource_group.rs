@@ -219,6 +219,7 @@ impl Crud for PgResourceGroupStorage {
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;
+    type DeleteType = ResourceGroup;
 
     async fn create(
         &self,
@@ -346,7 +347,7 @@ impl Crud for PgResourceGroupStorage {
         &self,
         id: &Self::Id,
         _client_id: &Self::PermissionFilter,
-    ) -> Result<Self::Type, Self::Error> {
+    ) -> Result<Self::DeleteType, Self::Error> {
         let mut tx = self.db.begin().await?;
 
         // Lock the group first: a concurrent update holds the same row lock while it replaces

@@ -1,7 +1,7 @@
 use crate::{
     api::event::QueryParams,
     data_source::{
-        Crud, EventCrud,
+        Crud, DeletedEvent, EventCrud,
         postgres::{get_ven_targets, intersection, to_json_value},
     },
     error::AppError,
@@ -122,6 +122,7 @@ impl Crud for PgEventStorage {
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;
+    type DeleteType = DeletedEvent;
 
     async fn create(
         &self,
@@ -244,7 +245,7 @@ impl Crud for PgEventStorage {
         &self,
         id: &Self::Id,
         _client_id: &Self::PermissionFilter,
-    ) -> Result<Self::Type, Self::Error> {
+    ) -> Result<Self::DeleteType, Self::Error> {
         Ok(sqlx::query_as!(
             PostgresEvent,
             r#"

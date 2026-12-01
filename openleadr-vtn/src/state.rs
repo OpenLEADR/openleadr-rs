@@ -758,6 +758,7 @@ mod test {
         type Error = AppError;
         type Filter = subscription::QueryParams;
         type PermissionFilter = Option<ClientId>;
+        type DeleteType = Subscription;
 
         async fn create(
             &self,
