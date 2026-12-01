@@ -43,6 +43,7 @@ pub trait Crud: Send + Sync + 'static {
     type Error;
     type Filter;
     type PermissionFilter;
+    type DeleteType;
 
     async fn create(
         &self,
@@ -69,7 +70,46 @@ pub trait Crud: Send + Sync + 'static {
         &self,
         id: &Self::Id,
         permission_filter: &Self::PermissionFilter,
-    ) -> Result<Self::Type, Self::Error>;
+    ) -> Result<Self::DeleteType, Self::Error>;
+}
+
+/// The deleted objects, along with all cascaded deleted objects.
+/// For all of them a notification needs to be sent, so this can't happen on a database level.
+#[derive(Clone)]
+pub struct DeletedProgram {
+    pub program: Program,
+    pub events: Vec<Event>,
+    pub reports: Vec<Report>,
+    // Probably not necessary, since we don't send notifcations about subscriptions
+    // pub subscriptions: Vec<Subscription>,
+}
+#[derive(Clone)]
+pub struct DeletedEvent {
+    pub event: Event,
+    pub reports: Vec<Report>,
+}
+#[derive(Clone)]
+pub struct DeletedVen {
+    pub ven: Ven,
+    pub resources: Vec<Resource>,
+}
+
+impl From<DeletedProgram> for Program {
+    fn from(value: DeletedProgram) -> Self {
+        value.program
+    }
+}
+
+impl From<DeletedEvent> for Event {
+    fn from(value: DeletedEvent) -> Self {
+        value.event
+    }
+}
+
+impl From<DeletedVen> for Ven {
+    fn from(value: DeletedVen) -> Self {
+        value.ven
+    }
 }
 
 pub trait ProgramCrud:
@@ -80,6 +120,7 @@ pub trait ProgramCrud:
         Error = AppError,
         Filter = crate::api::program::QueryParams,
         PermissionFilter = Option<ClientId>,
+        DeleteType = DeletedProgram,
     >
 {
 }
@@ -91,6 +132,7 @@ pub trait ReportCrud:
         Error = AppError,
         Filter = crate::api::report::QueryParams,
         PermissionFilter = Option<ClientId>,
+        DeleteType = Report,
     >
 {
 }
@@ -102,6 +144,7 @@ pub trait EventCrud:
         Error = AppError,
         Filter = crate::api::event::QueryParams,
         PermissionFilter = Option<ClientId>,
+        DeleteType = DeletedEvent,
     >
 {
 }
@@ -114,6 +157,7 @@ pub trait VenCrud:
         Error = AppError,
         Filter = crate::api::ven::QueryParams,
         PermissionFilter = Option<ClientId>,
+        DeleteType = DeletedVen,
     >
 {
 }
@@ -126,6 +170,7 @@ pub trait ResourceCrud:
         Error = AppError,
         Filter = crate::api::resource::QueryParams,
         PermissionFilter = Option<ClientId>,
+        DeleteType = Resource,
     >
 {
 }
@@ -138,6 +183,7 @@ pub trait ResourceGroupCrud:
         Error = AppError,
         Filter = crate::api::resource_group::QueryParams,
         PermissionFilter = Option<ClientId>,
+        DeleteType = ResourceGroup,
     >
 {
 }
@@ -150,6 +196,7 @@ pub trait SubscriptionCrud:
         Error = AppError,
         Filter = crate::api::subscription::QueryParams,
         PermissionFilter = Option<ClientId>,
+        DeleteType = Subscription,
     >
 {
 }

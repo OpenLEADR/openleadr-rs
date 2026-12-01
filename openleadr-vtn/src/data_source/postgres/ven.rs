@@ -1,6 +1,6 @@
 use crate::{
     api::ven::QueryParams,
-    data_source::{Crud, VenCrud, VenObjectPrivacy, postgres::to_json_value},
+    data_source::{Crud, DeletedVen, VenCrud, VenObjectPrivacy, postgres::to_json_value},
     error::AppError,
 };
 use async_trait::async_trait;
@@ -72,6 +72,7 @@ impl Crud for PgVenStorage {
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;
+    type DeleteType = DeletedVen;
 
     async fn create(
         &self,
@@ -260,7 +261,7 @@ impl Crud for PgVenStorage {
         &self,
         id: &Self::Id,
         client_id: &Self::PermissionFilter,
-    ) -> Result<Self::Type, Self::Error> {
+    ) -> Result<Self::DeleteType, Self::Error> {
         let mut tx = self.db.begin().await?;
 
         let owner = sqlx::query!(
