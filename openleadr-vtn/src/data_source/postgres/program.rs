@@ -2,7 +2,10 @@ use crate::{
     api::program::QueryParams,
     data_source::{
         Crud, DeletedProgram, ProgramCrud,
-        postgres::{get_ven_targets, intersection, to_json_value},
+        postgres::{
+            event::delete_events_by_program_id, get_ven_targets, intersection,
+            report::delete_reports_by_program_id, to_json_value,
+        },
     },
     error::AppError,
 };
@@ -234,7 +237,12 @@ impl Crud for PgProgramStorage {
         id: &Self::Id,
         _client_id: &Self::PermissionFilter,
     ) -> Result<Self::DeleteType, Self::Error> {
-        Ok(sqlx::query_as!(
+        let mut tx = self.db.begin().await?;
+
+        let reports = delete_reports_by_program_id(&mut tx, id).await?;
+        let events = delete_events_by_program_id(&mut tx, id).await?;
+
+        let program = sqlx::query_as!(
             PostgresProgram,
             r#"
             DELETE FROM program p
@@ -251,9 +259,17 @@ impl Crud for PgProgramStorage {
             "#,
             id.as_str(),
         )
-        .fetch_one(&self.db)
+        .fetch_one(&mut *tx)
         .await?
-        .try_into()?)
+        .try_into()?;
+
+        tx.commit().await?;
+
+        Ok(DeletedProgram {
+            program,
+            events,
+            reports,
+        })
     }
 }
 

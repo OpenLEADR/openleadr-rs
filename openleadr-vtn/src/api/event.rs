@@ -144,19 +144,26 @@ pub async fn delete(
     }
 
     let event = event_source.delete(&id, &Some(user.client_id()?)).await?;
-    info!(%event.id, event.event_name=event.content.event_name, client_id = user.sub, "deleted event");
 
-    subscription::notify(
-        &*ven_source,
-        &*event_source,
-        &*privacy,
-        &notifier_state,
-        Operation::Delete,
-        AnyObject::Event(event.clone()),
-    )
-    .await;
+    let notify = async |object: AnyObject| {
+        subscription::notify(
+            &*ven_source,
+            &*event_source,
+            &*privacy,
+            &notifier_state,
+            Operation::Delete,
+            object,
+        )
+        .await;
+    };
 
-    Ok(Json(event))
+    for report in event.reports.into_iter() {
+        notify(AnyObject::Report(report));
+    }
+
+    info!(%event.event.id, event.event_name=event.event.content.event_name, client_id = user.sub, "deleted event");
+
+    Ok(Json(event.event))
 }
 
 #[derive(Deserialize, Validate, Debug)]

@@ -7,9 +7,11 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use openleadr_wire::{
     ClientId, Report,
+    event::EventId,
+    program::ProgramId,
     report::{ReportId, ReportRequest},
 };
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use tracing::{error, info, trace};
 
 impl ReportCrud for PgReportStorage {}
@@ -239,4 +241,50 @@ impl Crud for PgReportStorage {
 
         Ok(report)
     }
+}
+
+/// Deletes all reports on the events of a program, as part of deleting the program in the transaction of `conn`.
+/// Call this before deleting the events, as the foreign key from a report to its event does not cascade.
+pub(super) async fn delete_reports_by_program_id(
+    conn: &mut PgConnection,
+    program_id: &ProgramId,
+) -> Result<Vec<Report>, AppError> {
+    sqlx::query_as!(
+        PostgresReport,
+        r#"
+        DELETE FROM report r
+               USING event e
+               WHERE r.event_id = e.id
+                 AND e.program_id = $1
+               RETURNING r.*
+        "#,
+        program_id.as_str(),
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(TryInto::try_into)
+    .collect()
+}
+
+/// Deletes all reports on the events of a program, as part of deleting the program in the transaction of `conn`.
+/// Call this before deleting the events, as the foreign key from a report to its event does not cascade.
+pub(super) async fn delete_reports_by_event_id(
+    conn: &mut PgConnection,
+    event_id: &EventId,
+) -> Result<Vec<Report>, AppError> {
+    sqlx::query_as!(
+        PostgresReport,
+        r#"
+        DELETE FROM report r
+            WHERE r.event_id = $1
+            RETURNING r.*
+        "#,
+        event_id.as_str(),
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(TryInto::try_into)
+    .collect()
 }
