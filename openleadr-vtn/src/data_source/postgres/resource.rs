@@ -77,6 +77,7 @@ impl Crud for PgResourceStorage {
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;
+    type DeleteType = Resource;
 
     async fn create(
         &self,
@@ -263,7 +264,7 @@ impl Crud for PgResourceStorage {
         &self,
         id: &Self::Id,
         client_id: &Self::PermissionFilter,
-    ) -> Result<Self::Type, Self::Error> {
+    ) -> Result<Self::DeleteType, Self::Error> {
         Ok(sqlx::query_as!(
             PostgresResource,
             r#"
