@@ -677,6 +677,10 @@ pub(crate) async fn notifier_get(
                 authentication: MqttNotifierAuthentication::Oauth2BearerToken {
                     username: "{clientID}".to_owned(),
                 },
+                upstream_supported: notifier_state
+                    .mqtt_state
+                    .as_ref()
+                    .is_some_and(|state| state.ingest_reports),
             }),
         push_mqtt: notifier_state
             .mqtt_state
@@ -687,6 +691,10 @@ pub(crate) async fn notifier_get(
                 authentication: MqttNotifierAuthentication::Oauth2BearerToken {
                     username: "{clientID}".to_owned(),
                 },
+                // Upstream only refers to the uploading of reports via MQTT as per the OpenADR 3
+                // 1.1.0 spec, which is already covered by the regular `MqttNotifierBindingObject`
+                // above. So this should be false
+                upstream_supported: false,
             }),
     }))
 }
