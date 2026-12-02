@@ -75,7 +75,7 @@ pub trait Crud: Send + Sync + 'static {
 
 /// The deleted objects, along with all cascaded deleted objects.
 /// For all of them a notification needs to be sent, so this can't happen on a database level.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DeletedProgram {
     pub program: Program,
     pub events: Vec<Event>,
@@ -83,12 +83,12 @@ pub struct DeletedProgram {
     // Probably not necessary, since we don't send notifcations about subscriptions
     // pub subscriptions: Vec<Subscription>,
 }
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DeletedEvent {
     pub event: Event,
     pub reports: Vec<Report>,
 }
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DeletedVen {
     pub ven: Ven,
     pub resources: Vec<Resource>,
