@@ -93,6 +93,7 @@ pub async fn add(
         &notifier_state,
         Operation::Create,
         AnyObject::Event(event.clone()),
+        None,
     )
     .await;
 
@@ -125,6 +126,7 @@ pub async fn edit(
         &notifier_state,
         Operation::Update,
         AnyObject::Event(event.clone()),
+        None,
     )
     .await;
 
@@ -143,7 +145,7 @@ pub async fn delete(
         return Err(AppError::Forbidden("Missing 'write_events' scope"));
     }
 
-    let event = event_source.delete(&id, &Some(user.client_id()?)).await?;
+    let deleted_event = event_source.delete(&id, &Some(user.client_id()?)).await?;
 
     let notify = async |object: AnyObject| {
         subscription::notify(
@@ -153,17 +155,24 @@ pub async fn delete(
             &notifier_state,
             Operation::Delete,
             object,
+            Some(&deleted_event.event.content.program_id),
         )
         .await;
     };
 
-    for report in event.reports.into_iter() {
-        notify(AnyObject::Report(report));
+    for report in deleted_event.reports.into_iter() {
+        notify(AnyObject::Report(report)).await;
     }
 
-    info!(%event.event.id, event.event_name=event.event.content.event_name, client_id = user.sub, "deleted event");
+    notify(AnyObject::Event(deleted_event.event.clone())).await;
 
-    Ok(Json(event.event))
+    info!(
+        %deleted_event.event.id,
+        event.event_name=deleted_event.event.content.event_name,
+        client_id = user.sub, "deleted event"
+    );
+
+    Ok(Json(deleted_event.event))
 }
 
 #[derive(Deserialize, Validate, Debug)]

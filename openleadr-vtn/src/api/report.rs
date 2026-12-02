@@ -50,6 +50,7 @@ pub async fn mqtt_add(
         &notifier_state,
         Operation::Create,
         AnyObject::Report(report.clone()),
+        None,
     )
     .await;
 
@@ -129,6 +130,7 @@ pub async fn add(
         &notifier_state,
         Operation::Create,
         AnyObject::Report(report.clone()),
+        None,
     )
     .await;
 
@@ -167,6 +169,7 @@ pub async fn edit(
         &notifier_state,
         Operation::Update,
         AnyObject::Report(report.clone()),
+        None,
     )
     .await;
 
@@ -202,6 +205,7 @@ pub async fn delete(
         &notifier_state,
         Operation::Delete,
         AnyObject::Report(report.clone()),
+        None,
     )
     .await;
 
