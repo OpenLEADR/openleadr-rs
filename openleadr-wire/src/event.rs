@@ -6,7 +6,7 @@ use crate::{
     program::ProgramId,
     report::ReportDescriptor,
     target::Target,
-    values_map::{Value, ValueKind},
+    values_map::{Value, ValueKind, ValuesMap},
 };
 use chrono::{DateTime, Utc};
 use iso_currency::Currency;
@@ -74,6 +74,8 @@ pub struct EventRequest {
     /// A list of interval objects.
     #[validate(nested)]
     pub intervals: Option<Vec<EventInterval>>,
+    /// A list of valuesMap objects describing attributes.
+    pub attributes: Option<Vec<ValuesMap>>,
 }
 
 impl EventRequest {
@@ -89,6 +91,7 @@ impl EventRequest {
             interval_period: None,
             intervals: None,
             nested_targets: None,
+            attributes: None,
         }
     }
 
@@ -434,7 +437,10 @@ fn validate_value_error(value_type: &EventType, value: &Value) -> ValidationErro
 
 #[cfg(test)]
 mod tests {
-    use crate::{Duration, values_map::Value};
+    use crate::{
+        Duration,
+        values_map::{Value, ValueType},
+    };
     use std::borrow::Cow;
 
     use super::*;
@@ -488,6 +494,7 @@ mod tests {
                 interval_period: None,
                 intervals: None,
                 nested_targets: None,
+                attributes: None
             }
         );
     }
@@ -495,41 +502,42 @@ mod tests {
     #[test]
     fn example_parses() {
         let example = r#"[{
-                                    "id": "object-999-foo",
-                                    "createdDateTime": "2023-06-15T09:30:00Z",
-                                    "modificationDateTime": "2023-06-15T09:30:00Z",
-                                    "objectType": "EVENT",
-                                    "programID": "object-999",
-                                    "eventName": "price event 11-18-2022",
-                                    "duration": "PT1H",
-                                    "priority": 0,
-                                    "targets": null,
-                                    "reportDescriptors": null,
-                                    "payloadDescriptors": null,
-                                    "intervalPeriod": {
-                                      "start": "2023-06-15T09:30:00Z",
-                                      "duration": "PT1H",
-                                      "randomizeStart": "PT1H"
-                                    },
-                                    "intervals": [
-                                      {
-                                        "id": 0,
-                                        "intervalPeriod": {
-                                          "start": "2023-06-15T09:30:00Z",
-                                          "duration": "PT1H",
-                                          "randomizeStart": "PT1H"
-                                        },
-                                        "payloads": [
-                                          {
-                                            "type": "PRICE",
-                                            "values": [
-                                              0.17
-                                            ]
-                                          }
-                                        ]
-                                      }
-                                    ]
-                                  }]"#;
+            "id": "object-999-foo",
+            "createdDateTime": "2023-06-15T09:30:00Z",
+            "modificationDateTime": "2023-06-15T09:30:00Z",
+            "objectType": "EVENT",
+            "programID": "object-999",
+            "eventName": "price event 11-18-2022",
+            "duration": "PT1H",
+            "priority": 0,
+            "targets": null,
+            "reportDescriptors": null,
+            "payloadDescriptors": null,
+            "intervalPeriod": {
+                "start": "2023-06-15T09:30:00Z",
+                "duration": "PT1H",
+                "randomizeStart": "PT1H"
+            },
+            "intervals": [
+                {
+                "id": 0,
+                "intervalPeriod": {
+                    "start": "2023-06-15T09:30:00Z",
+                    "duration": "PT1H",
+                    "randomizeStart": "PT1H"
+                },
+                "payloads": [
+                    {
+                    "type": "PRICE",
+                    "values": [
+                        0.17
+                    ]
+                    }
+                ]
+                }
+            ],
+            "attributes": [{"type": "FOO", "values": [0, 1, 2, 3]}]
+        }]"#;
 
         let expected = Event {
             id: EventId("object-999-foo".parse().unwrap()),
@@ -560,6 +568,10 @@ mod tests {
                         value_type: EventType::Price,
                         values: vec![Value::Number(0.17)],
                     }],
+                }]),
+                attributes: Some(vec![ValuesMap {
+                    value_type: ValueType("FOO".to_string()),
+                    values: (0..4).map(Value::Integer).collect(),
                 }]),
             },
         };

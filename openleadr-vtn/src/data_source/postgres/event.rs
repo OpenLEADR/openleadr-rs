@@ -127,6 +127,7 @@ impl TryFrom<PostgresEvent> for Event {
                 intervals: serde_json::from_value(value.intervals)
                     .map_err(AppError::SerdeJsonInternalServerError)?,
                 nested_targets,
+                attributes: None,
             },
         })
     }
@@ -651,6 +652,7 @@ mod tests {
                     }],
                 }]),
                 nested_targets: None,
+                attributes: None,
             },
         }
     }
@@ -678,6 +680,7 @@ mod tests {
                     }],
                 }]),
                 nested_targets: None,
+                attributes: None,
             },
         }
     }

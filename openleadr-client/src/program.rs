@@ -97,6 +97,7 @@ impl<K: ClientKind> ProgramClient<K> {
             duration: None,
             intervals: Some(intervals),
             nested_targets: None,
+            attributes: None,
         }
     }
 
