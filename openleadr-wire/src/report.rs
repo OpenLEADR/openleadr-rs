@@ -9,7 +9,7 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_with::{DefaultOnNull, serde_as, skip_serializing_none};
+use serde_with::skip_serializing_none;
 use std::{
     fmt::{Display, Formatter},
     str::FromStr,
@@ -146,7 +146,6 @@ pub struct ReportResource {
 /// An object that may be used to request a report from a VEN.
 // TODO: replace "-1 means" with proper enum
 #[skip_serializing_none]
-#[serde_as]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportDescriptor {
@@ -161,8 +160,6 @@ pub struct ReportDescriptor {
     /// A list of targets.
     pub targets: Option<Vec<Target>>,
     /// A list of lists of targets.
-    #[serde(default)]
-    #[serde_as(deserialize_as = "DefaultOnNull")]
     #[validate(
         length(max = 128),
         custom(function = "crate::target::validate_nested_targets")
@@ -196,6 +193,8 @@ pub struct ReportDescriptor {
     pub report_intervals: ReportIntervals,
     /// Defines the mathematical triggers under which an ad-hoc report must be generated
     pub conditions: Option<Vec<ValuesMap>>,
+    #[validate(length(min = 1, max = 128))]
+    pub payload_label: Option<String>,
 }
 
 impl ReportDescriptor {
@@ -216,6 +215,7 @@ impl ReportDescriptor {
             report_intervals: Default::default(),
             conditions: None,
             nested_targets: None,
+            payload_label: None,
         }
     }
 }
@@ -266,6 +266,8 @@ pub struct ReportPayloadDescriptor {
     /// A quantification of the confidence in a set of payload values.
     #[validate(range(min = Confidence(0), max = Confidence(100)))]
     pub confidence: Option<Confidence>,
+    #[validate(length(min = 1, max = 128))]
+    pub payload_label: Option<String>,
 }
 
 impl ReportPayloadDescriptor {
@@ -276,6 +278,7 @@ impl ReportPayloadDescriptor {
             units: None,
             accuracy: None,
             confidence: None,
+            payload_label: None,
         }
     }
 }
