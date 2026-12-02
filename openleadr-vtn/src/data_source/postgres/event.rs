@@ -518,7 +518,10 @@ mod tests {
 
     use crate::{
         api::{TargetQueryParams, event::QueryParams},
-        data_source::{Crud, postgres::event::PgEventStorage},
+        data_source::{
+            Crud,
+            postgres::{event::PgEventStorage, ids_in_table},
+        },
         error::AppError,
     };
     use chrono::{DateTime, Duration, Utc};
@@ -1255,11 +1258,12 @@ mod tests {
         #[sqlx::test(fixtures("programs", "events"))]
         async fn delete_existing(db: PgPool) {
             let repo: PgEventStorage = db.into();
-            let event = repo
+            let deleted = repo
                 .delete(&"event-1".parse().unwrap(), &None)
                 .await
                 .unwrap();
-            assert_eq!(event, event_1());
+            assert_eq!(deleted.event, event_1());
+            assert!(deleted.reports.is_empty());
 
             let event = repo.retrieve(&"event-1".parse().unwrap(), &None).await;
             assert!(matches!(event, Err(AppError::NotFound)));
@@ -1276,6 +1280,31 @@ mod tests {
             let repo: PgEventStorage = db.into();
             let event = repo.delete(&"not-existent".parse().unwrap(), &None).await;
             assert!(matches!(event, Err(AppError::NotFound)));
+        }
+
+        #[sqlx::test(fixtures("programs", "events", "reports"))]
+        async fn delete_cascades_to_reports(db: PgPool) {
+            let repo: PgEventStorage = db.clone().into();
+            let deleted = repo
+                .delete(&"event-1".parse().unwrap(), &None)
+                .await
+                .unwrap();
+            assert_eq!(deleted.event, event_1());
+
+            let report_ids: Vec<_> = deleted.reports.iter().map(|r| r.id.as_str()).collect();
+            assert_eq!(report_ids, ["report-1"]);
+
+            // The reports of other events are kept
+            assert_eq!(ids_in_table(&db, "report").await, ["report-2"]);
+        }
+
+        #[sqlx::test(fixtures("programs", "events", "reports"))]
+        async fn delete_not_existing_keeps_reports(db: PgPool) {
+            let repo: PgEventStorage = db.clone().into();
+            let event = repo.delete(&"not-existent".parse().unwrap(), &None).await;
+            assert!(matches!(event, Err(AppError::NotFound)));
+
+            assert_eq!(ids_in_table(&db, "report").await, ["report-1", "report-2"]);
         }
     }
 }
