@@ -211,7 +211,7 @@ pub async fn add(
 
     let webhook_callback_urls = webhook_callback_urls(&new_subscription);
     if !webhook_callback_urls.is_empty() {
-        check_callback_urls(&webhook_callback_urls).await?;
+        check_callback_urls(&webhook_callback_urls, &app_state.notifier.webhook_client).await?;
     }
     let subscription = subscription_source
         .create(
@@ -249,14 +249,14 @@ fn webhook_callback_urls(request: &SubscriptionRequest) -> HashSet<&str> {
         .collect()
 }
 
-async fn check_callback_urls(webhook_callback_urls: &HashSet<&str>) -> Result<(), AppError> {
-    let client = callback_client_builder()
-        .build()
-        .map_err(AppError::HttpClient)?;
+async fn check_callback_urls(
+    webhook_callback_urls: &HashSet<&str>,
+    client: &Client,
+) -> Result<(), AppError> {
     let mut futures = vec![];
 
     for url in webhook_callback_urls.iter() {
-        futures.push(check_callback_url(url, &client));
+        futures.push(check_callback_url(url, client));
     }
 
     futures::future::try_join_all(futures).await?;
@@ -279,7 +279,7 @@ pub async fn edit(
 
     let webhook_callback_urls = webhook_callback_urls(&update);
     if !webhook_callback_urls.is_empty() {
-        check_callback_urls(&webhook_callback_urls).await?;
+        check_callback_urls(&webhook_callback_urls, &app_state.notifier.webhook_client).await?;
     }
 
     let (subscription, subscriber_scopes) = if user.has_scope(Scope::WriteSubscriptionsBl) {
