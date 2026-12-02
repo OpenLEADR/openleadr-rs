@@ -146,6 +146,13 @@ fn intersection<'a>(a: &'a [Target], b: &'a [Target]) -> Vec<&'a Target> {
     a.iter().filter(|x| b.contains(x)).collect()
 }
 
+/// The sorted ids of all rows in `table`, to check which rows a (cascaded) delete left behind.
+#[cfg(all(test, feature = "live-db-test"))]
+async fn ids_in_table(db: &sqlx::PgPool, table: &str) -> Vec<String> {
+    let query = format!("SELECT id FROM {table} ORDER BY id");
+    sqlx::query_scalar(&query).fetch_all(db).await.unwrap()
+}
+
 #[cfg(test)]
 mod test {
     use openleadr_wire::target::Target;

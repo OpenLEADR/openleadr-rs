@@ -403,7 +403,10 @@ impl VenObjectPrivacy for PgVenStorage {
 mod tests {
     use crate::{
         api::{TargetQueryParams, ven::QueryParams},
-        data_source::{Crud, VenObjectPrivacy, postgres::ven::PgVenStorage},
+        data_source::{
+            Crud, VenObjectPrivacy,
+            postgres::{ids_in_table, ven::PgVenStorage},
+        },
         error::AppError,
     };
     use openleadr_wire::{
@@ -757,8 +760,9 @@ mod tests {
         #[sqlx::test(fixtures("users", "vens"))]
         async fn delete_existing(db: PgPool) {
             let repo: PgVenStorage = db.into();
-            let ven = repo.delete(&"ven-1".parse().unwrap(), &None).await.unwrap();
-            assert_eq!(ven, ven_1());
+            let deleted = repo.delete(&"ven-1".parse().unwrap(), &None).await.unwrap();
+            assert_eq!(deleted.ven, ven_1());
+            assert!(deleted.resources.is_empty());
 
             let ven = repo.retrieve(&"ven-1".parse().unwrap(), &None).await;
             assert!(matches!(ven, Err(AppError::NotFound)));
@@ -777,6 +781,55 @@ mod tests {
                 .delete(&"ven-not-existing".parse().unwrap(), &None)
                 .await;
             assert!(matches!(ven, Err(AppError::NotFound)));
+        }
+
+        #[sqlx::test(fixtures("users", "vens", "resources", "resource_groups"))]
+        async fn delete_cascades_to_resources(db: PgPool) {
+            let repo: PgVenStorage = db.clone().into();
+            let deleted = repo.delete(&"ven-1".parse().unwrap(), &None).await.unwrap();
+            assert_eq!(deleted.ven, ven_1());
+
+            let mut resource_ids: Vec<_> =
+                deleted.resources.iter().map(|r| r.id.as_str()).collect();
+            resource_ids.sort();
+            assert_eq!(resource_ids, ["resource-1", "resource-3"]);
+            assert!(
+                deleted
+                    .resources
+                    .iter()
+                    .all(|r| r.client_id.as_str() == "ven-1-client-id")
+            );
+
+            // The resources of other VENs are kept
+            assert_eq!(
+                ids_in_table(&db, "resource").await,
+                ["resource-2", "resource-4", "resource-5"]
+            );
+
+            // The database cascades the deleted resources out of their resource groups
+            let memberships: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM rg_child_ven_resource
+                 WHERE rg_child_ven_resource_id IN ('resource-1', 'resource-3')",
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            assert_eq!(memberships, 0);
+        }
+
+        #[sqlx::test(fixtures("users", "vens", "resources"))]
+        async fn delete_by_other_client_keeps_ven_and_resources(db: PgPool) {
+            let repo: PgVenStorage = db.clone().into();
+            let ven = repo
+                .delete(
+                    &"ven-1".parse().unwrap(),
+                    &Some("ven-2-client-id".parse().unwrap()),
+                )
+                .await;
+            assert!(matches!(ven, Err(AppError::NotFound)));
+
+            assert!(ids_in_table(&db, "ven").await.contains(&"ven-1".to_string()));
+            assert_eq!(ids_in_table(&db, "resource").await.len(), 5);
         }
     }
 }
