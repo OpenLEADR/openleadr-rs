@@ -275,7 +275,7 @@ impl Crud for PgEventStorage {
             "#,
             id.as_str()
         )
-        .fetch_one(&self.db)
+        .fetch_one(&mut *tx)
         .await?
         .try_into()?;
 
