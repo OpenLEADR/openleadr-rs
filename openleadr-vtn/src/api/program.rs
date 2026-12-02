@@ -110,6 +110,7 @@ pub async fn add(
         &notifier_state,
         Operation::Create,
         AnyObject::Program(program.clone()),
+        None,
     )
     .await;
 
@@ -152,6 +153,7 @@ pub async fn edit(
         &notifier_state,
         Operation::Update,
         AnyObject::Program(program.clone()),
+        None,
     )
     .await;
 
@@ -171,7 +173,7 @@ pub async fn delete(
         return Err(AppError::Forbidden("Missing 'write_programs' scope"));
     }
 
-    let program = program_source.delete(&id, &Some(user.client_id()?)).await?;
+    let deleted_program = program_source.delete(&id, &Some(user.client_id()?)).await?;
     info!(%id, client_id = user.sub, "deleted program");
 
     let notify = async |object: AnyObject| {
@@ -182,21 +184,22 @@ pub async fn delete(
             &notifier_state,
             Operation::Delete,
             object,
+            Some(&deleted_program.program.id),
         )
         .await;
     };
 
-    for report in program.reports.into_iter() {
-        notify(AnyObject::Report(report));
+    for report in deleted_program.reports {
+        notify(AnyObject::Report(report)).await;
     }
 
-    for event in program.events.into_iter() {
-        notify(AnyObject::Event(event));
+    for event in deleted_program.events {
+        notify(AnyObject::Event(event)).await;
     }
 
-    notify(AnyObject::Program(program.program.clone()));
+    notify(AnyObject::Program(deleted_program.program.clone())).await;
 
-    Ok(Json(program.program))
+    Ok(Json(deleted_program.program))
 }
 
 #[derive(Deserialize, Validate, Debug)]

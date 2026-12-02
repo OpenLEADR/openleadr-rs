@@ -17,7 +17,7 @@ use openleadr_wire::{
 use crate::{
     api::{
         AppResponse, TargetQueryParams, ValidatedJson, ValidatedQuery,
-        subscription::{self, NotifierState, notify},
+        subscription::{self, NotifierState},
     },
     data_source::{EventCrud, VenCrud, VenObjectPrivacy},
     error::AppError,
@@ -114,6 +114,7 @@ pub async fn add(
         &notifier_state,
         Operation::Create,
         AnyObject::Ven(ven.clone()),
+        None,
     )
     .await;
 
@@ -169,6 +170,7 @@ pub async fn edit(
         &notifier_state,
         Operation::Update,
         AnyObject::Ven(ven.clone()),
+        None,
     )
     .await;
 
@@ -206,6 +208,7 @@ pub async fn delete(
             &notifier_state,
             Operation::Delete,
             object,
+            None,
         )
         .await;
     };

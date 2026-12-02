@@ -364,6 +364,10 @@ pub(crate) async fn notify(
     notifier_state: &NotifierState,
     operation: Operation,
     object: AnyObject,
+    // During a cascaded delete of a program or event, the associated reports will also be deleted,
+    // so there is nothing to look up. In this case, we provide the `ProgramId` manually as it is
+    // known during the delete operation.
+    known_program_id: Option<&ProgramId>,
 ) {
     let uuid: Identifier = Uuid::new_v7(uuid::Timestamp::now(
         &*notifier_state.uuidv7_context.lock().await,
@@ -375,14 +379,17 @@ pub(crate) async fn notify(
     let event_program_id;
     let target_program_id = match &object {
         AnyObject::Program(program) => Some(&program.id),
-        AnyObject::Report(report) => {
-            if let Ok(event) = event_source.retrieve(&report.content.event_id, &None).await {
-                event_program_id = event.content.program_id;
-                Some(&event_program_id)
-            } else {
-                None
+        AnyObject::Report(report) => match known_program_id {
+            Some(program_id) => Some(program_id),
+            None => {
+                if let Ok(event) = event_source.retrieve(&report.content.event_id, &None).await {
+                    event_program_id = event.content.program_id;
+                    Some(&event_program_id)
+                } else {
+                    None
+                }
             }
-        }
+        },
         AnyObject::Event(event) => Some(&event.content.program_id),
         AnyObject::Subscription(_)
         | AnyObject::Ven(_)
@@ -1256,6 +1263,7 @@ mod test {
                     intervals: None,
                 },
             }),
+            None,
         )
         .await;
 
@@ -1287,6 +1295,7 @@ mod test {
                     intervals: None,
                 },
             }),
+            None,
         )
         .await;
 
@@ -1318,6 +1327,7 @@ mod test {
                     intervals: None,
                 },
             }),
+            None,
         )
         .await;
 
