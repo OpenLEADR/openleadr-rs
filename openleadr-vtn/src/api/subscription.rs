@@ -1243,6 +1243,7 @@ mod test {
                     payload_descriptors: None,
                     interval_period: None,
                     intervals: None,
+                    attributes: None,
                 },
             }),
         )
@@ -1274,6 +1275,7 @@ mod test {
                     payload_descriptors: None,
                     interval_period: None,
                     intervals: None,
+                    attributes: None,
                 },
             }),
         )
@@ -1305,6 +1307,7 @@ mod test {
                     payload_descriptors: None,
                     interval_period: None,
                     intervals: None,
+                    attributes: None,
                 },
             }),
         )
@@ -1397,6 +1400,7 @@ mod test {
                 payload_descriptors: None,
                 interval_period: None,
                 intervals: None,
+                attributes: None,
             },
         });
         let no_scopes_result = privacy_filter_object(
@@ -1453,6 +1457,7 @@ mod test {
                 payload_descriptors: None,
                 interval_period: None,
                 intervals: None,
+                attributes: None,
             },
         });
         let ven_scopes_result = privacy_filter_object(
@@ -1492,6 +1497,7 @@ mod test {
                 payload_descriptors: None,
                 interval_period: None,
                 intervals: None,
+                attributes: None,
             },
         });
         let ven_scopes_result = privacy_filter_object(
