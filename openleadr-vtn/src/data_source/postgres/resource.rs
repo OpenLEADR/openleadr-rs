@@ -9,8 +9,9 @@ use openleadr_wire::{
     ClientId,
     resource::{BlResourceRequest, Resource, ResourceId},
     target::Target,
+    ven::VenId,
 };
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use tracing::{error, trace, warn};
 
 impl ResourceCrud for PgResourceStorage {}
@@ -290,6 +291,36 @@ impl Crud for PgResourceStorage {
         .await?
         .try_into()?)
     }
+}
+
+pub(super) async fn delete_resources_by_ven_id(
+    conn: &mut PgConnection,
+    ven_id: &VenId,
+) -> Result<Vec<Resource>, AppError> {
+    sqlx::query_as!(
+        PostgresResource,
+        r#"
+        DELETE
+        FROM resource r
+            USING ven v
+        WHERE r.ven_id = v.id AND r.ven_id = $1
+        RETURNING
+            r.id,
+            r.created_date_time,
+            r.modification_date_time,
+            r.resource_name,
+            r.ven_id,
+            r.attributes,
+            r.targets as "targets:Vec<Target>",
+            v.client_id
+        "#,
+        ven_id.as_str()
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(TryInto::try_into)
+    .collect()
 }
 
 #[cfg(test)]
