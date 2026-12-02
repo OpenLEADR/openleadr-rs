@@ -5,6 +5,7 @@ use crate::{
     event::EventId,
     interval::{Interval, IntervalPeriod},
     target::Target,
+    values_map::ValuesMap,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -157,31 +158,39 @@ pub struct ReportDescriptor {
     pub units: Option<Unit>,
     /// A list of targets.
     pub targets: Option<Vec<Target>>,
-    /// True if report should aggregate results from all targeted resources. False if report includes results for each resource.
+    /// True if report should aggregate results from all targeted resources. False if report
+    /// includes results for each resource.
     #[serde(default = "bool_false")]
     pub aggregate: bool,
-    /// The interval on which to generate a report. -1 indicates generate report at end of last interval.
+    /// The interval on which to generate a report. -1 indicates generate report at end of last
+    /// interval.
     #[serde(default = "neg_one")]
     pub start_interval: i32,
-    /// The number of intervals to include in a report. -1 indicates that all intervals are to be included.
+    /// The number of intervals to include in a report. -1 indicates that all intervals are to be
+    /// included.
     #[serde(default = "neg_one")]
     pub num_intervals: i32,
-    /// True indicates report on intervals preceding startInterval. False indicates report on intervals following startInterval (e.g. forecast).
+    /// True indicates report on intervals preceding startInterval. False indicates report on
+    /// intervals following startInterval (e.g. forecast).
     #[serde(default = "bool_true")]
     pub historical: bool,
     /// Number of intervals that elapse between reports. -1 indicates same as numIntervals.
     #[serde(default = "neg_one")]
     pub frequency: i32,
-    /// Number of times to repeat report. 1 indicates generate one report. -1 indicates repeat indefinitely.
+    /// Number of times to repeat report. 1 indicates generate one report. -1 indicates repeat
+    /// indefinitely.
     #[serde(default = "pos_one")]
     pub repeat: i32,
     /// Indicates VEN report interval options. See User Guide.
     #[serde(default)]
     pub report_intervals: ReportIntervals,
+    /// Defines the mathematical triggers under which an ad-hoc report must be generated
+    pub conditions: Option<Vec<ValuesMap>>,
 }
 
 impl ReportDescriptor {
-    /// An object that may be used to request a report from a VEN. See OpenADR REST User Guide for detailed description of how configure a report request.
+    /// An object that may be used to request a report from a VEN. See OpenADR REST User Guide for
+    /// detailed description of how configure a report request.
     pub fn new(payload_type: ReportType) -> Self {
         Self {
             payload_type,
@@ -195,6 +204,7 @@ impl ReportDescriptor {
             frequency: -1,
             repeat: 1,
             report_intervals: Default::default(),
+            conditions: None,
         }
     }
 }
