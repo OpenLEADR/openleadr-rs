@@ -240,15 +240,14 @@ pub async fn add(
 }
 
 fn webhook_callback_urls(request: &SubscriptionRequest) -> HashSet<&str> {
-    let mut webhook_callback_urls: HashSet<&str> = HashSet::new();
-    for subscription in request.object_operations.iter() {
-        if subscription.mechanism == NotificationMechanism::Webhook
-            && let Some(url) = &subscription.callback_url
-        {
-            webhook_callback_urls.insert(url);
-        }
-    }
-    webhook_callback_urls
+    request
+        .object_operations
+        .iter()
+        .filter_map(|object_operation| match object_operation.mechanism {
+            NotificationMechanism::Webhook => object_operation.callback_url.as_deref(),
+            NotificationMechanism::Websocket => None,
+        })
+        .collect()
 }
 
 async fn check_callback_urls(webhook_callback_urls: &HashSet<&str>) -> Result<(), AppError> {
