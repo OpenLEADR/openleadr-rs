@@ -16,7 +16,6 @@ use axum::{
     response::Response,
 };
 use chrono::Utc;
-use futures::future::try_join_all;
 use openleadr_wire::{
     ClientId, Identifier, ObjectType,
     program::ProgramId,
@@ -260,7 +259,7 @@ async fn check_callback_urls(webhook_callback_urls: &HashSet<&str>) -> Result<()
         futures.push(check_callback_url(url, &client));
     }
 
-    try_join_all(futures).await?;
+    futures::future::try_join_all(futures).await?;
     Ok(())
 }
 
