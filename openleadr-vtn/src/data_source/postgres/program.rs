@@ -460,7 +460,10 @@ impl PgProgramStorage {
 mod tests {
     use crate::{
         api::{TargetQueryParams, program::QueryParams},
-        data_source::{Crud, postgres::program::PgProgramStorage},
+        data_source::{
+            Crud,
+            postgres::{ids_in_table, program::PgProgramStorage},
+        },
         error::AppError,
     };
     use openleadr_wire::{
@@ -1075,11 +1078,13 @@ mod tests {
         #[sqlx::test(fixtures("programs"))]
         async fn delete_existing(db: PgPool) {
             let repo: PgProgramStorage = db.into();
-            let program = repo
+            let deleted = repo
                 .delete(&"program-1".parse().unwrap(), &None)
                 .await
                 .unwrap();
-            assert_eq!(program, program_1());
+            assert_eq!(deleted.program, program_1());
+            assert!(deleted.events.is_empty());
+            assert!(deleted.reports.is_empty());
 
             let program = repo.retrieve(&"program-1".parse().unwrap(), &None).await;
             assert!(matches!(program, Err(AppError::NotFound)));
@@ -1098,6 +1103,56 @@ mod tests {
                 .delete(&"program-not-existing".parse().unwrap(), &None)
                 .await;
             assert!(matches!(program, Err(AppError::NotFound)));
+        }
+
+        #[sqlx::test(fixtures("programs", "events", "reports"))]
+        async fn delete_cascades_to_events_and_reports(db: PgPool) {
+            let repo: PgProgramStorage = db.clone().into();
+            let deleted = repo
+                .delete(&"program-1".parse().unwrap(), &None)
+                .await
+                .unwrap();
+            assert_eq!(deleted.program, program_1());
+
+            let event_ids: Vec<_> = deleted.events.iter().map(|e| e.id.as_str()).collect();
+            assert_eq!(event_ids, ["event-1"]);
+            let report_ids: Vec<_> = deleted.reports.iter().map(|r| r.id.as_str()).collect();
+            assert_eq!(report_ids, ["report-1"]);
+
+            // The children of other programs are kept
+            assert_eq!(
+                ids_in_table(&db, "event").await,
+                ["event-2", "event-3", "event-4", "event-5"]
+            );
+            assert_eq!(ids_in_table(&db, "report").await, ["report-2"]);
+        }
+
+        #[sqlx::test(fixtures("programs", "events"))]
+        async fn delete_cascades_to_all_events_of_program(db: PgPool) {
+            let repo: PgProgramStorage = db.clone().into();
+            let deleted = repo
+                .delete(&"program-3".parse().unwrap(), &None)
+                .await
+                .unwrap();
+
+            let mut event_ids: Vec<_> = deleted.events.iter().map(|e| e.id.as_str()).collect();
+            event_ids.sort();
+            assert_eq!(event_ids, ["event-3", "event-4", "event-5"]);
+            assert!(deleted.reports.is_empty());
+
+            assert_eq!(ids_in_table(&db, "event").await, ["event-1", "event-2"]);
+        }
+
+        #[sqlx::test(fixtures("programs", "events", "reports"))]
+        async fn delete_not_existing_keeps_children(db: PgPool) {
+            let repo: PgProgramStorage = db.clone().into();
+            let program = repo
+                .delete(&"program-not-existing".parse().unwrap(), &None)
+                .await;
+            assert!(matches!(program, Err(AppError::NotFound)));
+
+            assert_eq!(ids_in_table(&db, "event").await.len(), 5);
+            assert_eq!(ids_in_table(&db, "report").await.len(), 2);
         }
     }
 }

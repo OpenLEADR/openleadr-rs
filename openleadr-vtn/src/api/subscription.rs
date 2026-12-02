@@ -1399,6 +1399,156 @@ mod test {
         handle.abort();
     }
 
+    /// Subscribes a BL client over a websocket to deletions of `objects`, filtered on
+    /// `program_id` if given, then sends `DELETE path`.
+    /// Returns the kind and id of every notification received, in the order they arrived.
+    #[cfg(feature = "websockets")]
+    async fn deletion_notifications(
+        db: PgPool,
+        program_id: Option<&str>,
+        objects: &[ObjectType],
+        path: &str,
+    ) -> Vec<(ObjectType, String)> {
+        use futures::StreamExt;
+        use tokio_tungstenite::{
+            connect_async,
+            tungstenite::{ClientRequestBuilder, Message},
+        };
+
+        // A subscription's clientID must belong to a VEN, so use one that no test deletes
+        let server = ApiTest::new(
+            db,
+            "ven-2-client-id",
+            vec![
+                Scope::ReadAll,
+                Scope::WriteSubscriptionsBl,
+                Scope::WritePrograms,
+                Scope::WriteEvents,
+                Scope::WriteVensBl,
+            ],
+        )
+        .await;
+
+        let subscription = serde_json::json!({
+            "clientName": "cascade-test",
+            "programID": program_id,
+            "objectOperations": [{
+                "objects": objects,
+                "operations": ["DELETE"],
+                "mechanism": "WEBSOCKET",
+            }],
+        });
+        let (status, _) = server
+            .request::<Subscription>(
+                Method::POST,
+                "/subscriptions",
+                Body::from(subscription.to_string()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (token, addr, handle) = server.run().await;
+        let request = ClientRequestBuilder::new(
+            format!("ws://localhost:{}/notifiers/ws", addr.port())
+                .parse()
+                .unwrap(),
+        )
+        .with_header("Authorization", format!("Bearer {token}"));
+        let (mut client_socket, _) = connect_async(request).await.unwrap();
+
+        let (status, _) = server
+            .request::<serde_json::Value>(Method::DELETE, path, Body::empty())
+            .await;
+        assert_eq!(status, StatusCode::OK);
+
+        // The handler sends all notifications before it responds, so they are all underway now
+        let mut received = Vec::new();
+        while let Ok(Some(message)) =
+            tokio::time::timeout(Duration::from_millis(500), client_socket.next()).await
+        {
+            let Message::Text(text) = message.unwrap() else {
+                continue;
+            };
+            let notification: Notification = serde_json::from_str(&text).unwrap();
+            assert_eq!(notification.operation, Operation::Delete);
+            received.push((
+                notification.object.kind(),
+                notification.object.id().to_string(),
+            ));
+        }
+
+        client_socket.close(None).await.ok();
+        handle.abort();
+
+        received
+    }
+
+    #[cfg(feature = "websockets")]
+    #[sqlx::test(fixtures("vens", "programs", "events", "reports"))]
+    async fn program_delete_notifies_cascaded_deletions(db: PgPool) {
+        // The program filter also checks that the reports are matched to their program,
+        // although their event is already deleted when the notification is sent
+        let received = deletion_notifications(
+            db,
+            Some("program-1"),
+            &[ObjectType::Program, ObjectType::Event, ObjectType::Report],
+            "/programs/program-1",
+        )
+        .await;
+
+        assert_eq!(
+            received,
+            [
+                (ObjectType::Report, "report-1".to_string()),
+                (ObjectType::Event, "event-1".to_string()),
+                (ObjectType::Program, "program-1".to_string()),
+            ]
+        );
+    }
+
+    #[cfg(feature = "websockets")]
+    #[sqlx::test(fixtures("vens", "programs", "events", "reports"))]
+    async fn event_delete_notifies_cascaded_deletions(db: PgPool) {
+        let received = deletion_notifications(
+            db,
+            Some("program-1"),
+            &[ObjectType::Event, ObjectType::Report],
+            "/events/event-1",
+        )
+        .await;
+
+        assert_eq!(
+            received,
+            [
+                (ObjectType::Report, "report-1".to_string()),
+                (ObjectType::Event, "event-1".to_string()),
+            ]
+        );
+    }
+
+    #[cfg(feature = "websockets")]
+    #[sqlx::test(fixtures("users", "vens", "resources"))]
+    async fn ven_delete_notifies_cascaded_deletions(db: PgPool) {
+        let mut received = deletion_notifications(
+            db,
+            None,
+            &[ObjectType::Ven, ObjectType::Resource],
+            "/vens/ven-1",
+        )
+        .await;
+
+        // The VEN comes last; the database returns its resources in no particular order
+        assert_eq!(received.pop(), Some((ObjectType::Ven, "ven-1".to_string())));
+        received.sort_by(|(_, a), (_, b)| a.cmp(b));
+        assert_eq!(
+            received,
+            [
+                (ObjectType::Resource, "resource-1".to_string()),
+                (ObjectType::Resource, "resource-3".to_string()),
+            ]
+        );
+    }
+
     #[tokio::test]
     async fn privacy_filter_object_filters_events() {
         let object = AnyObject::Event(Event {
