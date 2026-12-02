@@ -16,8 +16,8 @@ use openleadr_wire::{
 
 use crate::{
     api::{
-        AppResponse, TargetQueryParams, ValidatedJson, ValidatedQuery, subscription,
-        subscription::NotifierState,
+        AppResponse, TargetQueryParams, ValidatedJson, ValidatedQuery,
+        subscription::{self, NotifierState, notify},
     },
     data_source::{EventCrud, VenCrud, VenObjectPrivacy},
     error::AppError,
@@ -183,7 +183,7 @@ pub async fn delete(
     Path(id): Path<VenId>,
     User(user): User,
 ) -> AppResponse<Ven> {
-    let ven = if user.has_scope(Scope::WriteVensBl) {
+    let deleted_ven = if user.has_scope(Scope::WriteVensBl) {
         ven_source.delete(&id, &None).await?
     } else if user.has_scope(Scope::WriteVensVen) {
         ven_source.delete(&id, &Some(user.client_id()?)).await?
@@ -191,19 +191,32 @@ pub async fn delete(
         return Err(AppError::Forbidden("Missing 'write_vens_bl' scope"));
     };
 
-    info!(%ven.id, ven.ven_name=ven.content.ven_name, client_id = user.sub, "VEN deleted");
+    info!(
+        %deleted_ven.ven.id,
+        ven.ven_name=deleted_ven.ven.content.ven_name,
+        client_id = user.sub,
+        "VEN deleted"
+    );
 
-    subscription::notify(
-        &*ven_source,
-        &*event_source,
-        &*privacy,
-        &notifier_state,
-        Operation::Delete,
-        AnyObject::Ven(ven.clone()),
-    )
-    .await;
+    let notify = async |object: AnyObject| {
+        subscription::notify(
+            &*ven_source,
+            &*event_source,
+            &*privacy,
+            &notifier_state,
+            Operation::Delete,
+            object,
+        )
+        .await;
+    };
 
-    Ok(Json(ven))
+    for resource in deleted_ven.resources {
+        notify(AnyObject::Resource(resource)).await;
+    }
+
+    notify(AnyObject::Ven(deleted_ven.ven.clone())).await;
+
+    Ok(Json(deleted_ven.ven))
 }
 
 #[derive(Deserialize, Validate, Debug)]
