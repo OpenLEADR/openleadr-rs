@@ -285,8 +285,6 @@ impl Crud for PgEventStorage {
     }
 }
 
-/// Deletes all events of a program, as part of deleting the program in the transaction of `conn`.
-/// Delete the reports of these events first, as their foreign key does not cascade.
 pub(super) async fn delete_events_by_program_id(
     conn: &mut PgConnection,
     program_id: &ProgramId,
