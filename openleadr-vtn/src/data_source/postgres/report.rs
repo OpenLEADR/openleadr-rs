@@ -267,8 +267,6 @@ pub(super) async fn delete_reports_by_program_id(
     .collect()
 }
 
-/// Deletes all reports on the events of a program, as part of deleting the program in the transaction of `conn`.
-/// Call this before deleting the events, as the foreign key from a report to its event does not cascade.
 pub(super) async fn delete_reports_by_event_id(
     conn: &mut PgConnection,
     event_id: &EventId,
