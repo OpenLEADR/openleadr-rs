@@ -10,6 +10,7 @@ services:
       OAUTH_TOKEN_URL: http://localhost:3000/auth/token
       OAUTH_BASE64_SECRET: YWV1Zm50em9hbEhRU3JzM01sN3dBUkJmaU5laHJQQXA=
       DATABASE_URL: postgres://openadr:openadr@db:5432/openadr
+      MQTT_INGEST_REPORTS: true
       MQTT_URL: mqtt://mqtt:1883
       MQTT_USERNAME: ${MQTT_USERNAME}
       MQTT_PASSWORD: ${MQTT_PASSWORD}
