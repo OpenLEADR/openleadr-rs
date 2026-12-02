@@ -1286,6 +1286,7 @@ mod test {
                     interval_period: None,
                     intervals: None,
                     nested_targets: None,
+                    attributes: None,
                 },
             }),
             None,
@@ -1319,6 +1320,7 @@ mod test {
                     interval_period: None,
                     intervals: None,
                     nested_targets: None,
+                    attributes: None,
                 },
             }),
             None,
@@ -1352,6 +1354,7 @@ mod test {
                     interval_period: None,
                     intervals: None,
                     nested_targets: None,
+                    attributes: None,
                 },
             }),
             None,
@@ -1604,6 +1607,7 @@ mod test {
                 interval_period: None,
                 intervals: None,
                 nested_targets: None,
+                attributes: None,
             },
         });
         let no_scopes_result = privacy_filter_object(
@@ -1661,6 +1665,7 @@ mod test {
                 interval_period: None,
                 intervals: None,
                 nested_targets: None,
+                attributes: None,
             },
         });
         let ven_scopes_result = privacy_filter_object(
@@ -1701,6 +1706,7 @@ mod test {
                 interval_period: None,
                 intervals: None,
                 nested_targets: None,
+                attributes: None,
             },
         });
         let ven_scopes_result = privacy_filter_object(
