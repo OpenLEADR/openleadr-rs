@@ -96,6 +96,7 @@ impl<K: ClientKind> ProgramClient<K> {
             interval_period: None,
             duration: None,
             intervals: Some(intervals),
+            attributes: None,
         }
     }
 

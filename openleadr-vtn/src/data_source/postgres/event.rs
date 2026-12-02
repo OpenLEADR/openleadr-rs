@@ -109,6 +109,7 @@ impl TryFrom<PostgresEvent> for Event {
                 interval_period,
                 intervals: serde_json::from_value(value.intervals)
                     .map_err(AppError::SerdeJsonInternalServerError)?,
+                attributes: None,
             },
         })
     }
@@ -529,6 +530,7 @@ mod tests {
                         values: vec![Value::Number(0.17)],
                     }],
                 }]),
+                attributes: None,
             },
         }
     }
@@ -555,6 +557,7 @@ mod tests {
                         values: vec![Value::String("value".to_string())],
                     }],
                 }]),
+                attributes: None,
             },
         }
     }

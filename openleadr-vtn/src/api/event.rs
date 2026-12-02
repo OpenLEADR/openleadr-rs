@@ -251,6 +251,7 @@ mod test {
             }]),
             payload_descriptors: None,
             targets: vec![],
+            attributes: None,
         }
     }
 

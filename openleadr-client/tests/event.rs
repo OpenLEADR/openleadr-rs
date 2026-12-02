@@ -29,6 +29,7 @@ fn default_content(program_id: &ProgramId) -> EventRequest {
         }]),
         payload_descriptors: None,
         targets: vec![],
+        attributes: None,
     }
 }
 
