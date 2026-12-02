@@ -1,6 +1,9 @@
 use crate::{
     api::ven::QueryParams,
-    data_source::{Crud, DeletedVen, VenCrud, VenObjectPrivacy, postgres::to_json_value},
+    data_source::{
+        Crud, DeletedVen, VenCrud, VenObjectPrivacy,
+        postgres::{resource::delete_resources_by_ven_id, to_json_value},
+    },
     error::AppError,
 };
 use async_trait::async_trait;
@@ -284,20 +287,7 @@ impl Crud for PgVenStorage {
             return Err(Self::Error::NotFound);
         }
 
-        let resource_id = sqlx::query_scalar!(
-            r#"
-            SELECT id FROM resource WHERE ven_id = $1 LIMIT 1
-            "#,
-            id.as_str()
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        if resource_id.is_some() {
-            Err(AppError::Forbidden(
-                "Cannot delete VEN with associated resources",
-            ))?
-        }
+        let resources = delete_resources_by_ven_id(&mut tx, id).await?;
 
         let ven: Ven = sqlx::query_as!(
             PostgresVen,
@@ -323,7 +313,7 @@ impl Crud for PgVenStorage {
 
         trace!(ven_id = id.as_str(), "deleted ven");
 
-        Ok(ven)
+        Ok(DeletedVen { ven, resources })
     }
 }
 
