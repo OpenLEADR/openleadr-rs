@@ -111,6 +111,7 @@ pub async fn add(
         &notifier_state,
         Operation::Create,
         AnyObject::ResourceGroup(resource_group.clone()),
+        None,
     )
     .await;
 
@@ -159,6 +160,7 @@ pub async fn edit(
         &notifier_state,
         Operation::Update,
         AnyObject::ResourceGroup(resource_group.clone()),
+        None,
     )
     .await;
 
@@ -189,6 +191,7 @@ pub async fn delete(
         &notifier_state,
         Operation::Delete,
         AnyObject::ResourceGroup(resource_group.clone()),
+        None,
     )
     .await;
 
