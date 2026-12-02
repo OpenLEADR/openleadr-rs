@@ -207,7 +207,7 @@ pub async fn add(
         user.has_scope(Scope::WriteSubscriptionsVen) || user.has_scope(Scope::WriteSubscriptionsBl);
 
     if !is_valid_scope {
-        return Err(AppError::Forbidden("Missing 'write_vens' scope"));
+        return Err(AppError::Forbidden("Missing 'write_subscriptions' scope"));
     }
 
     let webhook_callback_urls = webhook_callback_urls(&new_subscription);
@@ -2155,7 +2155,7 @@ mod test {
         )
         .await;
 
-        let (status, _) = server
+        let (status, problem) = server
             .request::<Problem>(
                 Method::POST,
                 "/subscriptions",
@@ -2172,7 +2172,10 @@ mod test {
             )
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-
+        assert_eq!(
+            problem.detail.as_deref(),
+            Some("Missing 'write_subscriptions' scope")
+        );
         let (status, subscriptions) = server
             .request::<Vec<Subscription>>(Method::GET, "/subscriptions", Body::empty())
             .await;
