@@ -198,7 +198,7 @@ impl From<Priority> for Option<i64> {
 /// contains a price value, an associated descriptor provides necessary context such as units and
 /// currency.
 #[skip_serializing_none]
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct EventPayloadDescriptor {
     /// Represents the nature of values.
@@ -211,6 +211,9 @@ pub struct EventPayloadDescriptor {
     pub currency: Option<Currency>,
     /// Declares the unit of measurement for the x and y terms contained in a payload of type CURVE.
     pub curve_units: Option<CurveUnit>,
+    /// A string used to disambiguate the payload type if the payloadType value is not unique.
+    #[validate(length(min = 1, max = 128))]
+    pub payload_label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, Validate)]
@@ -232,6 +235,7 @@ impl EventPayloadDescriptor {
             units: None,
             currency: None,
             curve_units: None,
+            payload_label: None,
         }
     }
 }
@@ -562,6 +566,7 @@ mod tests {
             units: None,
             currency: Some(Currency::EUR),
             curve_units: None,
+            payload_label: None,
         };
 
         assert_eq!(
@@ -575,6 +580,7 @@ mod tests {
             units: Some(Unit::Volts),
             currency: Some(Currency::USD),
             curve_units: None,
+            payload_label: None,
         };
 
         let serialized = serde_json::to_string(&source).unwrap();
@@ -591,7 +597,8 @@ mod tests {
         let example = r#"{
             "payloadType":"CURVE",
             "currency": "EUR",
-            "curveUnits": {"yUnits": "LINES OF CODE", "xUnits": "HOUR" }
+            "curveUnits": {"yUnits": "LINES OF CODE", "xUnits": "HOUR" },
+            "payloadLabel": "foo"
         }"#;
 
         let expected = EventPayloadDescriptor {
@@ -602,6 +609,7 @@ mod tests {
                 y_units: "LINES OF CODE".to_string(),
                 x_units: "HOUR".to_string(),
             }),
+            payload_label: Some("label".to_string()),
         };
 
         assert_eq!(
@@ -618,6 +626,7 @@ mod tests {
                 y_units: "WHAT".to_string(),
                 x_units: "MINUTE".to_string(),
             }),
+            payload_label: Some("foo".to_string()),
         };
 
         let serialized = serde_json::to_string(&source).unwrap();

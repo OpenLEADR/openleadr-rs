@@ -144,7 +144,7 @@ pub struct ReportResource {
 /// An object that may be used to request a report from a VEN.
 // TODO: replace "-1 means" with proper enum
 #[skip_serializing_none]
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportDescriptor {
     /// Represents the nature of values.
@@ -178,6 +178,8 @@ pub struct ReportDescriptor {
     /// Indicates VEN report interval options. See User Guide.
     #[serde(default)]
     pub report_intervals: ReportIntervals,
+    #[validate(length(min = 1, max = 128))]
+    pub payload_label: Option<String>,
 }
 
 impl ReportDescriptor {
@@ -195,6 +197,7 @@ impl ReportDescriptor {
             frequency: -1,
             repeat: 1,
             report_intervals: Default::default(),
+            payload_label: None,
         }
     }
 }
@@ -245,6 +248,8 @@ pub struct ReportPayloadDescriptor {
     /// A quantification of the confidence in a set of payload values.
     #[validate(range(min = Confidence(0), max = Confidence(100)))]
     pub confidence: Option<Confidence>,
+    #[validate(length(min = 1, max = 128))]
+    pub payload_label: Option<String>,
 }
 
 impl ReportPayloadDescriptor {
@@ -255,6 +260,7 @@ impl ReportPayloadDescriptor {
             units: None,
             accuracy: None,
             confidence: None,
+            payload_label: None,
         }
     }
 }
