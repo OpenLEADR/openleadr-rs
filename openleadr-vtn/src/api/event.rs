@@ -599,6 +599,7 @@ mod test {
                         payload_type: EventType::Private("".to_string()),
                         units: None,
                         currency: None,
+                        payload_label: None,
                     }
                 ]),
                 ..default_event_content()
@@ -609,6 +610,7 @@ mod test {
                         payload_type: EventType::Private("This is more than 128 characters long and should be rejected This is more than 128 characters long and should be rejected asdfasd".to_string()),
                         units: None,
                         currency: None,
+                        payload_label: None,
                     }
                 ]),
                 ..default_event_content()

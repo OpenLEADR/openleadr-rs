@@ -289,6 +289,7 @@ mod test {
                         units: None,
                         accuracy: None,
                         confidence: None,
+                        payload_label: None,
                     }
                 ]),
                 ..default()
@@ -301,6 +302,7 @@ mod test {
                         units: None,
                         accuracy: None,
                         confidence: None,
+                        payload_label: None,
                     }
                 ]),
                 ..default()

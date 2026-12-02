@@ -198,7 +198,7 @@ impl From<Priority> for Option<i64> {
 /// contains a price value, an associated descriptor provides necessary context such as units and
 /// currency.
 #[skip_serializing_none]
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct EventPayloadDescriptor {
     /// Represents the nature of values.
@@ -209,6 +209,8 @@ pub struct EventPayloadDescriptor {
     pub units: Option<Unit>,
     /// Currency of price payload.
     pub currency: Option<Currency>,
+    #[validate(length(min = 1, max = 128))]
+    pub payload_label: Option<String>,
 }
 
 impl EventPayloadDescriptor {
@@ -217,6 +219,7 @@ impl EventPayloadDescriptor {
             payload_type,
             units: None,
             currency: None,
+            payload_label: None,
         }
     }
 }
@@ -546,6 +549,7 @@ mod tests {
             payload_type: EventType::Simple,
             units: None,
             currency: Some(Currency::EUR),
+            payload_label: None,
         };
 
         assert_eq!(
@@ -558,6 +562,7 @@ mod tests {
             payload_type: EventType::Price,
             units: Some(Unit::Volts),
             currency: Some(Currency::USD),
+            payload_label: Some("foo".to_string()),
         };
 
         let serialized = serde_json::to_string(&source).unwrap();
