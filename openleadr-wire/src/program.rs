@@ -61,7 +61,10 @@ pub struct ProgramRequest {
     /// A list of lists of targets.
     #[serde(default)]
     #[serde_as(deserialize_as = "DefaultOnNull")]
-    #[validate(length(min = 1, max = 128))]
+    #[validate(
+        length(max = 128),
+        custom(function = "crate::target::validate_nested_targets")
+    )]
     pub nested_targets: Option<Vec<Vec<Target>>>,
 }
 
@@ -173,21 +176,42 @@ mod test {
         assert_eq!(expected, parsed);
     }
 
+    fn minimal() -> ProgramRequest {
+        ProgramRequest {
+            program_name: "test".to_string(),
+            interval_period: None,
+            program_descriptions: None,
+            payload_descriptors: None,
+            attributes: None,
+            targets: vec![],
+            nested_targets: None,
+        }
+    }
+
     #[test]
     fn parses_minimal() {
         let example = r#"{"programName":"test"}"#;
 
         assert_eq!(
             serde_json::from_str::<ProgramRequest>(example).unwrap(),
-            ProgramRequest {
-                program_name: "test".to_string(),
-                interval_period: None,
-                program_descriptions: None,
-                payload_descriptors: None,
-                attributes: None,
-                targets: vec![],
-                nested_targets: None,
-            }
+            minimal()
         );
+    }
+
+    #[test]
+    fn validate_nested_targets() {
+        let mut wrong = minimal();
+
+        // Too many target lists (129 > 128)
+        wrong.nested_targets = Some((0..=128).map(|_| vec!["foo".parse().unwrap()]).collect());
+        assert!(wrong.validate().is_err());
+
+        // Empty target list
+        wrong.nested_targets = Some(vec![vec![]]);
+        assert!(wrong.validate().is_err());
+
+        // Too many targets in target list (129 > 128)
+        wrong.nested_targets = Some(vec![(0..=128).map(|_| "foo".parse().unwrap()).collect()]);
+        assert!(wrong.validate().is_err());
     }
 }

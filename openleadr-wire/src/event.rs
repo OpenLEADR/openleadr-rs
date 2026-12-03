@@ -59,7 +59,10 @@ pub struct EventRequest {
     /// A list of lists of targets.
     #[serde(default)]
     #[serde_as(deserialize_as = "DefaultOnNull")]
-    #[validate(length(min = 1, max = 128))]
+    #[validate(
+        length(max = 128),
+        custom(function = "crate::target::validate_nested_targets")
+    )]
     pub nested_targets: Option<Vec<Vec<Target>>>,
     /// A list of reportDescriptor objects. Used to request reports from VEN.
     pub report_descriptors: Option<Vec<ReportDescriptor>>,
@@ -421,7 +424,7 @@ fn validate_value(value_type: &EventType, value: &Value) -> Result<(), Validatio
 
 fn validate_value_error(value_type: &EventType, value: &Value) -> ValidationError {
     let cow = format!("value {value:?} must match the given type {value_type:?}").into();
-    ValidationError::new("values must match the given type").with_message(cow)
+    ValidationError::new("type").with_message(cow)
 }
 
 #[cfg(test)]

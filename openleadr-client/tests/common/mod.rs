@@ -166,6 +166,7 @@ pub async fn setup_program_client<K: ClientKind>(
         payload_descriptors: None,
         attributes: None,
         targets: vec![],
+        nested_targets: None,
     };
 
     client.create_program(program_content).await.unwrap()
