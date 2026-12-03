@@ -46,6 +46,7 @@ struct PostgresEvent {
     payload_descriptors: Option<serde_json::Value>,
     interval_period: Option<serde_json::Value>,
     intervals: serde_json::Value,
+    nested_targets: Option<serde_json::Value>,
 }
 
 impl TryFrom<PostgresEvent> for Event {
@@ -89,6 +90,18 @@ impl TryFrom<PostgresEvent> for Event {
                 .map_err(AppError::SerdeJsonInternalServerError)?,
         };
 
+        let nested_targets = match value.nested_targets {
+            None => None,
+            Some(t) => serde_json::from_value(t)
+                .inspect_err(|err| {
+                    error!(
+                        ?err,
+                        "Failed to deserialize JSON from DB to `Vec<Vec<Target>>`"
+                    )
+                })
+                .map_err(AppError::SerdeJsonInternalServerError)?,
+        };
+
         Ok(Self {
             id: EventId::from_str(&value.id)?,
             created_date_time: value.created_date_time,
@@ -112,6 +125,7 @@ impl TryFrom<PostgresEvent> for Event {
                 interval_period,
                 intervals: serde_json::from_value(value.intervals)
                     .map_err(AppError::SerdeJsonInternalServerError)?,
+                nested_targets: nested_targets,
             },
         })
     }
@@ -135,21 +149,38 @@ impl Crud for PgEventStorage {
         Ok(sqlx::query_as!(
             PostgresEvent,
             r#"
-            INSERT INTO event (id, created_date_time, modification_date_time, program_id, event_name, priority, targets, report_descriptors, payload_descriptors, interval_period, intervals, duration)
-            VALUES (gen_random_uuid(), now(), now(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
-            RETURNING
+            INSERT INTO event (
                 id,
                 created_date_time,
                 modification_date_time,
                 program_id,
                 event_name,
                 priority,
-                targets as "targets:Vec<Target>",
+                targets,
                 report_descriptors,
                 payload_descriptors,
                 interval_period,
                 intervals,
-                duration
+                duration,
+                nested_targets)
+            VALUES (
+                gen_random_uuid (),
+                now(),
+                now(),
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            RETURNING id,
+                created_date_time,
+                modification_date_time,
+                program_id,
+                event_name,
+                priority,
+                targets AS "targets:Vec<Target>",
+                report_descriptors,
+                payload_descriptors,
+                interval_period,
+                intervals,
+                duration,
+                nested_targets
             "#,
             new.program_id.as_str(),
             new.event_name,
@@ -160,11 +191,11 @@ impl Crud for PgEventStorage {
             to_json_value(new.interval_period)?,
             serde_json::to_value(&new.intervals).map_err(AppError::SerdeJsonBadRequest)?,
             new.duration.map(|d| d.to_string()),
+            to_json_value(new.nested_targets)?
         )
-            .fetch_one(&self.db)
-            .await?
-            .try_into()?
-        )
+        .fetch_one(&self.db)
+        .await?
+        .try_into()?)
     }
 
     /// The `client_id` is set if the request has [`ReadTargets`](Scope::ReadTargets) scope (VEN clients).
@@ -212,7 +243,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors = $7,
                 interval_period = $8,
                 intervals = $9,
-                duration = $10
+                duration = $10,
+                nested_targets = $11
             WHERE id = $1
             RETURNING
                 id,
@@ -226,7 +258,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors,
                 interval_period,
                 intervals,
-                duration
+                duration,
+                nested_targets
             "#,
             id.as_str(),
             new.program_id.as_str(),
@@ -237,7 +270,8 @@ impl Crud for PgEventStorage {
             to_json_value(new.payload_descriptors)?,
             to_json_value(new.interval_period)?,
             serde_json::to_value(&new.intervals).map_err(AppError::SerdeJsonBadRequest)?,
-            new.duration.map(|d| d.to_string())
+            new.duration.map(|d| d.to_string()),
+            to_json_value(new.nested_targets)?
         )
         .fetch_one(&self.db)
         .await?
@@ -271,7 +305,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors,
                 interval_period,
                 intervals,
-                duration
+                duration,
+                nested_targets
             "#,
             id.as_str()
         )
@@ -498,7 +533,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.nested_targets
             FROM event e
             WHERE e.id = $1
             "#,
@@ -577,6 +613,16 @@ mod tests {
                         values: vec![Value::Number(0.17)],
                     }],
                 }]),
+                nested_targets: Some(vec![
+                    ["foo", "bar"]
+                        .iter()
+                        .map(|target| target.parse().unwrap())
+                        .collect(),
+                    ["foo", "bar", "baz"]
+                        .iter()
+                        .map(|target| target.parse().unwrap())
+                        .collect(),
+                ]),
             },
         }
     }
@@ -603,6 +649,7 @@ mod tests {
                         values: vec![Value::String("value".to_string())],
                     }],
                 }]),
+                nested_targets: None,
             },
         }
     }

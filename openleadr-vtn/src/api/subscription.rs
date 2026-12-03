@@ -1270,6 +1270,7 @@ mod test {
                     payload_descriptors: None,
                     interval_period: None,
                     intervals: None,
+                    nested_targets: None,
                 },
             }),
             None,
@@ -1302,6 +1303,7 @@ mod test {
                     payload_descriptors: None,
                     interval_period: None,
                     intervals: None,
+                    nested_targets: None,
                 },
             }),
             None,
@@ -1334,6 +1336,7 @@ mod test {
                     payload_descriptors: None,
                     interval_period: None,
                     intervals: None,
+                    nested_targets: None,
                 },
             }),
             None,
@@ -1585,6 +1588,7 @@ mod test {
                 payload_descriptors: None,
                 interval_period: None,
                 intervals: None,
+                nested_targets: None,
             },
         });
         let no_scopes_result = privacy_filter_object(
@@ -1641,6 +1645,7 @@ mod test {
                 payload_descriptors: None,
                 interval_period: None,
                 intervals: None,
+                nested_targets: None,
             },
         });
         let ven_scopes_result = privacy_filter_object(
@@ -1680,6 +1685,7 @@ mod test {
                 payload_descriptors: None,
                 interval_period: None,
                 intervals: None,
+                nested_targets: None,
             },
         });
         let ven_scopes_result = privacy_filter_object(
@@ -1722,6 +1728,7 @@ mod test {
                     "test_target_1".parse().unwrap(),
                     "test_target_2".parse().unwrap(),
                 ],
+                nested_targets: None,
             },
         });
         let no_scopes_result = privacy_filter_object(
@@ -1775,6 +1782,7 @@ mod test {
                 payload_descriptors: None,
                 attributes: None,
                 targets: vec!["test_target_2".parse().unwrap()],
+                nested_targets: None,
             },
         });
         let ven_scopes_result = privacy_filter_object(
@@ -1811,6 +1819,7 @@ mod test {
                 payload_descriptors: None,
                 attributes: None,
                 targets: vec![],
+                nested_targets: None,
             },
         });
         let ven_scopes_result = privacy_filter_object(
@@ -2297,6 +2306,7 @@ mod test {
                         payload_descriptors: None,
                         attributes: None,
                         targets: vec![],
+                        nested_targets: None,
                     })
                     .unwrap(),
                 ),
@@ -2331,6 +2341,7 @@ mod test {
                         payload_descriptors: None,
                         attributes: None,
                         targets: vec!["target-1".parse().unwrap(), "target-2".parse().unwrap()],
+                        nested_targets: None,
                     })
                     .unwrap(),
                 ),
