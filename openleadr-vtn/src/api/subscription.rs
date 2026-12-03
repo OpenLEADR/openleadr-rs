@@ -161,6 +161,7 @@ pub async fn get(
 }
 
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_ECHO_RESPONSE_BYTES: usize = 1024;
 
 /// Builder for clients to call webhook callback URLs.
 /// Spec requires HTTPS URLs, timeout of 10-30s and rejects redirects
@@ -177,11 +178,12 @@ enum CallbackCheckError {
     ResponseError,
     Non200(#[allow(dead_code)] StatusCode), // only read through Debug when logged
     ChallengeNotMet,
+    ResponseTooLarge,
 }
 
 async fn check_callback_url(url: &str, client: &Client) -> Result<(), CallbackCheckError> {
     let challenge = Uuid::new_v4().simple().to_string();
-    let response = client
+    let mut response = client
         .get(url)
         .query(&[("echo", &challenge)])
         .send()
@@ -189,12 +191,21 @@ async fn check_callback_url(url: &str, client: &Client) -> Result<(), CallbackCh
         .map_err(|_| CallbackCheckError::Unreachable)?;
 
     let status = response.status();
-    let full_response = response
-        .text()
-        .await
-        .map_err(|_| CallbackCheckError::ResponseError)?;
 
-    let challenge_met = full_response.trim() == challenge;
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| CallbackCheckError::ResponseError)?
+    {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_ECHO_RESPONSE_BYTES {
+            return Err(CallbackCheckError::ResponseTooLarge);
+        }
+    }
+
+    let challenge_met = String::from_utf8_lossy(&body).trim() == challenge;
+
     match status {
         StatusCode::OK if challenge_met => Ok(()),
         StatusCode::OK => Err(CallbackCheckError::ChallengeNotMet),
@@ -1172,8 +1183,9 @@ mod test {
         api::{
             self,
             subscription::{
-                CallbackCheckError, NotifierState, callback_client_builder, check_callback_url,
-                notify, notify_webhook, privacy_filter_object,
+                CallbackCheckError, MAX_ECHO_RESPONSE_BYTES, NotifierState,
+                callback_client_builder, check_callback_url, notify, notify_webhook,
+                privacy_filter_object,
             },
             test::ApiTest,
         },
@@ -2681,6 +2693,39 @@ mod test {
 
         assert!(matches!(result, Err(CallbackCheckError::ChallengeNotMet)))
     }
+
+    #[tokio::test]
+    async fn callback_check_fails_when_response_too_large() {
+        let router =
+            axum::Router::new().route(
+                "/callback",
+                axum::routing::get(
+                    |axum::extract::Query(params): axum::extract::Query<
+                        HashMap<String, String>,
+                    >| async move {
+                        (
+                            StatusCode::OK,
+                            format!(
+                                "{}{}",
+                                params.get("echo").cloned().unwrap_or_default(),
+                                " ".repeat(MAX_ECHO_RESPONSE_BYTES)
+                            ),
+                        )
+                    },
+                ),
+            );
+        let url = start_callback_server(router).await;
+        let client = callback_client_builder().https_only(false).build().unwrap();
+
+        let result = check_callback_url(&url, &client).await;
+
+        assert!(
+            matches!(result, Err(CallbackCheckError::ResponseTooLarge)),
+            "{:?}",
+            result
+        );
+    }
+
     #[tokio::test]
     async fn callback_check_fails_on_non_200_status() {
         let router =
