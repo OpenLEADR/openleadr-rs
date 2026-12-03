@@ -171,26 +171,34 @@ fn callback_client_builder() -> reqwest::ClientBuilder {
         .redirect(reqwest::redirect::Policy::none())
 }
 
-async fn check_callback_url(url: &str, client: &Client) -> Result<(), AppError> {
+#[derive(Debug)]
+enum CallbackCheckError {
+    Unreachable,
+    ResponseError,
+    Non200(#[allow(dead_code)] StatusCode), // only read through Debug when logged
+    ChallengeNotMet,
+}
+
+async fn check_callback_url(url: &str, client: &Client) -> Result<(), CallbackCheckError> {
     let challenge = Uuid::new_v4().simple().to_string();
     let response = client
         .get(url)
         .query(&[("echo", &challenge)])
         .send()
         .await
-        .map_err(|_| AppError::BadRequest("callback url unreachable"))?;
+        .map_err(|_| CallbackCheckError::Unreachable)?;
 
     let status = response.status();
     let full_response = response
         .text()
         .await
-        .map_err(|_| AppError::BadRequest("callback url response error"))?;
+        .map_err(|_| CallbackCheckError::ResponseError)?;
 
     let challenge_met = full_response.trim() == challenge;
     match status {
         StatusCode::OK if challenge_met => Ok(()),
-        StatusCode::OK => Err(AppError::BadRequest("challenge not met")),
-        _ => Err(AppError::BadRequest("non-200 response from callback url")),
+        StatusCode::OK => Err(CallbackCheckError::ChallengeNotMet),
+        status => Err(CallbackCheckError::Non200(status)),
     }
 }
 
@@ -259,7 +267,13 @@ async fn check_callback_urls(
         futures.push(check_callback_url(url, client));
     }
 
-    futures::future::try_join_all(futures).await?;
+    futures::future::try_join_all(futures)
+        .await
+        .map_err(|reason| {
+            warn!(?reason, "webhook callback check failed");
+            AppError::BadRequest("callback url verification failed")
+        })?;
+
     Ok(())
 }
 
@@ -1158,8 +1172,8 @@ mod test {
         api::{
             self,
             subscription::{
-                NotifierState, callback_client_builder, check_callback_url, notify, notify_webhook,
-                privacy_filter_object,
+                CallbackCheckError, NotifierState, callback_client_builder, check_callback_url,
+                notify, notify_webhook, privacy_filter_object,
             },
             test::ApiTest,
         },
@@ -2665,10 +2679,7 @@ mod test {
 
         let result = check_callback_url(&url, &client).await;
 
-        assert!(matches!(
-            result,
-            Err(AppError::BadRequest("challenge not met"))
-        ))
+        assert!(matches!(result, Err(CallbackCheckError::ChallengeNotMet)))
     }
     #[tokio::test]
     async fn callback_check_fails_on_non_200_status() {
@@ -2693,7 +2704,7 @@ mod test {
 
         assert!(matches!(
             result,
-            Err(AppError::BadRequest("non-200 response from callback url"))
+            Err(CallbackCheckError::Non200(StatusCode::CREATED))
         ))
     }
 
@@ -2710,10 +2721,7 @@ mod test {
 
         let result = check_callback_url(&url, &client).await;
 
-        assert!(matches!(
-            result,
-            Err(AppError::BadRequest("callback url unreachable"))
-        ))
+        assert!(matches!(result, Err(CallbackCheckError::Unreachable)))
     }
 
     #[sqlx::test(fixtures("vens", "users"))]
@@ -2748,7 +2756,10 @@ mod test {
             .await;
 
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(problem.detail.as_deref(), Some("callback url unreachable"));
+        assert_eq!(
+            problem.detail.as_deref(),
+            Some("callback url verification failed")
+        );
 
         let (status, subscriptions) = server
             .request::<Vec<Subscription>>(Method::GET, "/subscriptions", Body::empty())
@@ -2839,10 +2850,7 @@ mod test {
 
         let result = check_callback_url(&url, &https_client).await;
 
-        assert!(matches!(
-            result,
-            Err(AppError::BadRequest("callback url unreachable"))
-        ))
+        assert!(matches!(result, Err(CallbackCheckError::Unreachable)))
     }
 
     #[tokio::test]
@@ -2882,7 +2890,7 @@ mod test {
         assert!(
             matches!(
                 result,
-                Err(AppError::BadRequest("non-200 response from callback url")),
+                Err(CallbackCheckError::Non200(StatusCode::TEMPORARY_REDIRECT)),
             ),
             "got {result:?}"
         )
@@ -2924,7 +2932,10 @@ mod test {
             .await;
 
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(problem.detail.as_deref(), Some("callback url unreachable"));
+        assert_eq!(
+            problem.detail.as_deref(),
+            Some("callback url verification failed")
+        );
 
         let (status, subscriptions) = server
             .request::<Vec<Subscription>>(Method::GET, "/subscriptions", Body::empty())
