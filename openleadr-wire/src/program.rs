@@ -58,6 +58,11 @@ pub struct ProgramRequest {
     #[serde(default)]
     #[serde_as(deserialize_as = "DefaultOnNull")]
     pub targets: Vec<Target>,
+    /// A list of lists of targets.
+    #[serde(default)]
+    #[serde_as(deserialize_as = "DefaultOnNull")]
+    #[validate(length(min = 1, max = 128))]
+    pub nested_targets: Option<Vec<Vec<Target>>>,
 }
 
 impl ProgramRequest {
@@ -69,6 +74,7 @@ impl ProgramRequest {
             payload_descriptors: Default::default(),
             attributes: Default::default(),
             targets: Default::default(),
+            nested_targets: Default::default(),
         }
     }
 }
@@ -160,6 +166,7 @@ mod test {
                 payload_descriptors: None,
                 attributes: None,
                 targets: vec![],
+                nested_targets: None,
             },
         }];
 
@@ -179,6 +186,7 @@ mod test {
                 payload_descriptors: None,
                 attributes: None,
                 targets: vec![],
+                nested_targets: None,
             }
         );
     }
