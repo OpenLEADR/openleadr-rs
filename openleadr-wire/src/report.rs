@@ -9,7 +9,7 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_with::skip_serializing_none;
+use serde_with::{DefaultOnNull, serde_as, skip_serializing_none};
 use std::{
     fmt::{Display, Formatter},
     str::FromStr,
@@ -146,7 +146,8 @@ pub struct ReportResource {
 /// An object that may be used to request a report from a VEN.
 // TODO: replace "-1 means" with proper enum
 #[skip_serializing_none]
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde_as]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportDescriptor {
     /// Represents the nature of values.
@@ -159,6 +160,11 @@ pub struct ReportDescriptor {
     pub units: Option<Unit>,
     /// A list of targets.
     pub targets: Option<Vec<Target>>,
+    /// A list of lists of targets.
+    #[serde(default)]
+    #[serde_as(deserialize_as = "DefaultOnNull")]
+    #[validate(length(min = 1, max = 128))]
+    pub nested_targets: Vec<Vec<Target>>,
     /// True if report should aggregate results from all targeted resources. False if report
     /// includes results for each resource.
     #[serde(default = "bool_false")]
@@ -206,6 +212,7 @@ impl ReportDescriptor {
             repeat: 1,
             report_intervals: Default::default(),
             conditions: None,
+            nested_targets: vec![],
         }
     }
 }

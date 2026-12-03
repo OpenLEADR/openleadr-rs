@@ -43,6 +43,7 @@ struct PostgresProgram {
     payload_descriptors: Option<serde_json::Value>,
     attributes: Option<serde_json::Value>,
     targets: Vec<Target>,
+    nested_targets: Option<serde_json::Value>,
 }
 
 impl TryFrom<PostgresProgram> for Program {
@@ -96,6 +97,18 @@ impl TryFrom<PostgresProgram> for Program {
                 .map_err(AppError::SerdeJsonInternalServerError)?,
         };
 
+        let nested_targets = match value.nested_targets {
+            None => None,
+            Some(t) => serde_json::from_value(t)
+                .inspect_err(|err| {
+                    error!(
+                        ?err,
+                        "Failed to deserialize JSON from DB to `Vec<Vec<Target>>`"
+                    )
+                })
+                .map_err(AppError::SerdeJsonInternalServerError)?,
+        };
+
         Ok(Self {
             id: value.id.parse()?,
             created_date_time: value.created_date_time,
@@ -107,6 +120,7 @@ impl TryFrom<PostgresProgram> for Program {
                 payload_descriptors,
                 attributes,
                 targets: value.targets,
+                nested_targets: nested_targets,
             },
         })
     }
@@ -130,25 +144,32 @@ impl Crud for PgProgramStorage {
         let program: Program = sqlx::query_as!(
             PostgresProgram,
             r#"
-            INSERT INTO program (id,
-                                 created_date_time,
-                                 modification_date_time,
-                                 program_name,
-                                 interval_period,
-                                 program_descriptions,
-                                 payload_descriptors,
-                                 targets,
-                                 attributes)
-            VALUES (gen_random_uuid(), now(), now(), $1, $2, $3, $4, $5, $6)
+            INSERT INTO program (
+                id,
+                created_date_time,
+                modification_date_time,
+                program_name,
+                interval_period,
+                program_descriptions,
+                payload_descriptors,
+                targets,
+                attributes,
+                nested_targets)
+            VALUES (
+                gen_random_uuid (),
+                now(),
+                now(),
+                $1, $2, $3, $4, $5, $6, $7)
             RETURNING id,
-                      created_date_time,
-                      modification_date_time,
-                      program_name,
-                      interval_period,
-                      program_descriptions,
-                      payload_descriptors,
-                      targets as  "targets:Vec<Target>",
-                      attributes
+                created_date_time,
+                modification_date_time,
+                program_name,
+                interval_period,
+                program_descriptions,
+                payload_descriptors,
+                targets AS "targets:Vec<Target>",
+                attributes,
+                nested_targets
             "#,
             new.program_name,
             to_json_value(new.interval_period)?,
@@ -156,6 +177,7 @@ impl Crud for PgProgramStorage {
             to_json_value(new.payload_descriptors)?,
             new.targets.as_slice() as &[Target],
             to_json_value(new.attributes)?,
+            to_json_value(new.nested_targets)?
         )
         .fetch_one(&self.db)
         .await?
@@ -206,7 +228,8 @@ impl Crud for PgProgramStorage {
                 program_descriptions = $4,
                 payload_descriptors = $5,
                 targets = $6,
-                attributes = $7
+                attributes = $7,
+                nested_targets = $8
             WHERE id = $1
             RETURNING p.id,
                    p.created_date_time,
@@ -216,7 +239,8 @@ impl Crud for PgProgramStorage {
                    p.program_descriptions,
                    p.payload_descriptors,
                    p.targets as "targets:Vec<Target>",
-                   p.attributes
+                   p.attributes,
+                   p.nested_targets
             "#,
             id.as_str(),
             new.program_name,
@@ -224,7 +248,8 @@ impl Crud for PgProgramStorage {
             to_json_value(new.program_descriptions)?,
             to_json_value(new.payload_descriptors)?,
             new.targets.as_slice() as _,
-            to_json_value(new.attributes)?
+            to_json_value(new.attributes)?,
+            to_json_value(new.nested_targets)?
         )
         .fetch_one(&self.db)
         .await?
@@ -257,7 +282,8 @@ impl Crud for PgProgramStorage {
                    p.program_descriptions,
                    p.payload_descriptors,
                    p.targets as  "targets:Vec<Target>",
-                   p.attributes
+                   p.attributes,
+                   p.nested_targets
             "#,
             id.as_str(),
         )
@@ -446,7 +472,8 @@ impl PgProgramStorage {
                    p.program_descriptions,
                    p.payload_descriptors,
                    p.targets AS "targets:Vec<Target>",
-                   p.attributes
+                   p.attributes,
+                   p.nested_targets
             FROM program p
             WHERE p.id = $1
             "#,
@@ -511,6 +538,7 @@ mod tests {
                     Target::from_str("group-1").unwrap(),
                     Target::from_str("private-value").unwrap(),
                 ],
+                nested_targets: None,
             },
         }
     }
@@ -530,6 +558,16 @@ mod tests {
                     Target::from_str("group-1").unwrap(),
                     Target::from_str("group-2").unwrap(),
                 ],
+                nested_targets: Some(vec![
+                    ["foo", "bar"]
+                        .iter()
+                        .map(|target| target.parse().unwrap())
+                        .collect(),
+                    ["foo", "bar", "baz"]
+                        .iter()
+                        .map(|target| target.parse().unwrap())
+                        .collect(),
+                ]),
             },
         }
     }
