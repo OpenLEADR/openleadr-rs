@@ -142,8 +142,35 @@ async fn get_ven_targets(db: PgPool, client_id: &ClientId) -> Result<Vec<Target>
     }
 }
 
-fn intersection<'a>(a: &'a [Target], b: &'a [Target]) -> Vec<&'a Target> {
+fn intersection<'a, T: PartialEq>(a: &'a [T], b: &'a [T]) -> Vec<&'a T> {
     a.iter().filter(|x| b.contains(x)).collect()
+}
+
+fn is_subset<T: PartialEq>(a: &[T], b: &[T]) -> bool {
+    a.iter().all(|x| b.contains(x))
+}
+
+/// Limit the targets displayed to the VEN to the targets the VEN has access to.
+/// Nested target lists are only shown if the VEN has access to all targets in the list.
+///
+/// Compare to the spec v3.1.1, Definition.md:
+/// Target hiding: For program and event objects, a VTN will only include requested targets in a
+/// response. This prevents VENs from learning targets that have not been explicitly assigned to
+/// them by BL. Target hiding is not performed on ven, resource, or subscription objects as these
+/// objects are read-able only by a specific VEN.
+fn hide_targets(
+    targets: &mut Vec<Target>,
+    nested_targets: &mut Option<Vec<Vec<Target>>>,
+    ven_targets: &[Target],
+) {
+    targets.retain(|t| ven_targets.contains(t));
+    if let Some(nested_targets) = nested_targets {
+        nested_targets.retain(|list| !list.is_empty() && is_subset(list, ven_targets));
+    }
+
+    if nested_targets.as_ref().is_some_and(|nt| nt.is_empty()) {
+        *nested_targets = None
+    }
 }
 
 /// The sorted ids of all rows in `table`, to check which rows a (cascaded) delete left behind.

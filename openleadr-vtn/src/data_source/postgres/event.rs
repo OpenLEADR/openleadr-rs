@@ -3,7 +3,8 @@ use crate::{
     data_source::{
         Crud, DeletedEvent, EventCrud,
         postgres::{
-            get_ven_targets, intersection, report::delete_reports_by_event_id, to_json_value,
+            get_ven_targets, hide_targets, intersection, report::delete_reports_by_event_id,
+            to_json_value,
         },
     },
     error::AppError,
@@ -342,7 +343,8 @@ pub(super) async fn delete_events_by_program_id(
             payload_descriptors,
             interval_period,
             intervals,
-            duration
+            duration,
+            nested_targets
         "#,
         program_id.as_str()
     )
@@ -371,6 +373,11 @@ impl PgEventStorage {
             return Ok(vec![]);
         }
 
+        // TODO: How does filtering by targets work?
+        //   Event visible by target filtering if:
+        //      - Exists a nested_target list that is a subset of filter.targets;
+        //      - All of filter.targets is in Event's regular targets;
+        //      - filter.targets is empty
         sqlx::query_as!(
             PostgresEvent,
             r#"
@@ -385,7 +392,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.nested_targets
             FROM event e
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- according to the spec, we MUST only test query params
@@ -410,19 +418,16 @@ impl PgEventStorage {
         .fetch_all(&self.db)
         .await?
         .into_iter()
-        .map(|mut e| {
-            // Limit the targets displayed to the VEN to the targets the VEN has access to.
-            // Compare to the spec v3.1.1, Definition.md:
-            //      Target hiding: For program and event objects, a VTN will only include requested targets in a response. This prevents VENs from learning targets that have
-            //      not been explicitly assigned to them by BL. Target hiding is not performed on ven, resource, or subscription objects as these objects are read-able only by a specific VEN.
-            e.targets = intersection(&e.targets, &ven_targets)
-                .into_iter()
-                .cloned()
-                .collect();
-            e
+        .map(|e| {
+            let mut event = Event::try_from(e)?;
+            hide_targets(
+                &mut event.content.targets,
+                &mut event.content.nested_targets,
+                &ven_targets,
+            );
+            Ok(event)
         })
-        .map(TryInto::try_into)
-        .collect::<Result<_, _>>()
+        .collect()
     }
 
     /// The `client_id` functions as a permission filter here.
@@ -437,7 +442,7 @@ impl PgEventStorage {
     ) -> Result<Event, AppError> {
         let ven_targets = get_ven_targets(self.db.clone(), client_id).await?;
 
-        let mut pg_event = sqlx::query_as!(
+        let pg_event = sqlx::query_as!(
             PostgresEvent,
             r#"
             SELECT e.id,
@@ -451,14 +456,25 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.nested_targets
             FROM event e
             WHERE e.id = $1
               AND (
                   -- IF the ven targets have at least one target in common with the event
                     e.targets && $2
-                        -- or IF the event targets are empty
-                        OR array_length(e.targets, 1) IS NULL
+                        -- or IF one of the (non-empty) nested target lists is a subset of the ven targets
+                        OR EXISTS (
+                            SELECT 1
+                            FROM jsonb_array_elements(e.nested_targets) AS g(target_list)
+                            WHERE jsonb_array_length(g.target_list) > 0
+                              AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $2
+                        )
+                        -- or IF both the event targets and nested targets are empty
+                        OR (
+                            array_length(e.targets, 1) IS NULL
+                            AND COALESCE(jsonb_array_length(e.nested_targets), 0) = 0
+                        )
                   )
             "#,
             id.as_str(),
@@ -467,22 +483,24 @@ impl PgEventStorage {
         .fetch_one(&self.db)
         .await?;
 
-        // Limit the targets displayed to the VEN to the targets the VEN has access to.
-        // Compare to the spec v3.1.1, Definition.md:
-        //      Target hiding: For program and event objects, a VTN will only include requested targets in a response. This prevents VENs from learning targets that have
-        //      not been explicitly assigned to them by BL. Target hiding is not performed on ven, resource, or subscription objects as these objects are read-able only by a specific VEN.
-        pg_event.targets = intersection(&pg_event.targets, &ven_targets)
-            .into_iter()
-            .cloned()
-            .collect();
-
-        pg_event.try_into()
+        let mut event = Event::try_from(pg_event)?;
+        hide_targets(
+            &mut event.content.targets,
+            &mut event.content.nested_targets,
+            &ven_targets,
+        );
+        Ok(event)
     }
 
     async fn retrieve_all_without_client_id(
         &self,
         filter: &QueryParams,
     ) -> Result<Vec<Event>, AppError> {
+        // TODO: How does filtering by targets work?
+        //   Event visible by target filtering if:
+        //      - Exists a nested_target list that is a subset of filter.targets;
+        //      - All of filter.targets is in Event's regular targets;
+        //      - filter.targets is empty
         sqlx::query_as!(
             PostgresEvent,
             r#"
@@ -497,7 +515,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.nested_targets
             FROM event e
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- IF filter targets are empty, do not filter.
@@ -613,16 +632,7 @@ mod tests {
                         values: vec![Value::Number(0.17)],
                     }],
                 }]),
-                nested_targets: Some(vec![
-                    ["foo", "bar"]
-                        .iter()
-                        .map(|target| target.parse().unwrap())
-                        .collect(),
-                    ["foo", "bar", "baz"]
-                        .iter()
-                        .map(|target| target.parse().unwrap())
-                        .collect(),
-                ]),
+                nested_targets: None,
             },
         }
     }
