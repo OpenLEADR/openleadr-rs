@@ -56,6 +56,11 @@ pub struct EventRequest {
     #[serde(default)]
     #[serde_as(deserialize_as = "DefaultOnNull")]
     pub targets: Vec<Target>,
+    /// A list of lists of targets.
+    #[serde(default)]
+    #[serde_as(deserialize_as = "DefaultOnNull")]
+    #[validate(length(min = 1, max = 128))]
+    pub nested_targets: Option<Vec<Vec<Target>>>,
     /// A list of reportDescriptor objects. Used to request reports from VEN.
     pub report_descriptors: Option<Vec<ReportDescriptor>>,
     /// A list of payloadDescriptor objects.
@@ -79,6 +84,7 @@ impl EventRequest {
             payload_descriptors: None,
             interval_period: None,
             intervals: None,
+            nested_targets: None,
         }
     }
 
@@ -473,6 +479,7 @@ mod tests {
                 payload_descriptors: None,
                 interval_period: None,
                 intervals: None,
+                nested_targets: None,
             }
         );
     }
@@ -526,6 +533,7 @@ mod tests {
                 duration: Some(Duration::PT1H),
                 priority: Priority::MAX,
                 targets: Default::default(),
+                nested_targets: None,
                 report_descriptors: None,
                 payload_descriptors: None,
                 interval_period: Some(IntervalPeriod {

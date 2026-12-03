@@ -252,6 +252,7 @@ mod test {
             payload_descriptors: None,
             attributes: None,
             targets: vec![],
+            nested_targets: None,
         }
     }
 
