@@ -19,6 +19,7 @@ fn default_program() -> ProgramRequest {
         payload_descriptors: None,
         attributes: None,
         targets: vec![],
+        nested_targets: None,
     }
 }
 

@@ -3,7 +3,7 @@ use crate::{
     data_source::{
         Crud, DeletedProgram, ProgramCrud,
         postgres::{
-            event::delete_events_by_program_id, get_ven_targets, intersection,
+            event::delete_events_by_program_id, get_ven_targets, hide_targets, intersection,
             report::delete_reports_by_program_id, subscription::delete_subscriptions_by_program_id,
             to_json_value,
         },
@@ -320,6 +320,11 @@ impl PgProgramStorage {
             return Ok(vec![]);
         }
 
+        // TODO: How does filtering by targets work?
+        //   Program visible by target filtering if:
+        //      - Exists a nested_target list that is a subset of filter.targets;
+        //      - All of filter.targets is in Program's regular targets;
+        //      - filter.targets is empty
         sqlx::query_as!(
             PostgresProgram,
             r#"
@@ -331,7 +336,8 @@ impl PgProgramStorage {
                    p.program_descriptions,
                    p.payload_descriptors,
                    p.targets AS "targets:Vec<Target>",
-                   p.attributes
+                   p.attributes,
+                   p.nested_targets
             FROM program p
             WHERE
               -- according to the spec, we MUST only test query params
@@ -357,19 +363,16 @@ impl PgProgramStorage {
         .fetch_all(&self.db)
         .await?
         .into_iter()
-        .map(|mut p| {
-            // Limit the targets displayed to the VEN to the targets the VEN has access to.
-            // Compare to the spec v3.1.1, Definition.md:
-            //      Target hiding: For program and event objects, a VTN will only include requested targets in a response. This prevents VENs from learning targets that have
-            //      not been explicitly assigned to them by BL. Target hiding is not performed on ven, resource, or subscription objects as these objects are read-able only by a specific VEN.
-            p.targets = intersection(&p.targets, &ven_targets)
-                .into_iter()
-                .cloned()
-                .collect();
-            p
+        .map(|p| {
+            let mut program = Program::try_from(p)?;
+            hide_targets(
+                &mut program.content.targets,
+                &mut program.content.nested_targets,
+                &ven_targets,
+            );
+            Ok(program)
         })
-        .map(TryInto::try_into)
-        .collect::<Result<_, _>>()
+        .collect()
     }
 
     /// The `client_id` functions as a permission filter here.
@@ -384,7 +387,7 @@ impl PgProgramStorage {
     ) -> Result<Program, AppError> {
         let ven_targets = get_ven_targets(self.db.clone(), client_id).await?;
 
-        let mut pg_program = sqlx::query_as!(
+        let pg_program = sqlx::query_as!(
             PostgresProgram,
             r#"
             SELECT p.id,
@@ -395,14 +398,25 @@ impl PgProgramStorage {
                    p.program_descriptions,
                    p.payload_descriptors,
                    p.targets AS "targets:Vec<Target>",
-                   p.attributes
+                   p.attributes,
+                   p.nested_targets
             FROM program p
             WHERE p.id = $1
               AND (
-                  -- IF the ven targets have at least one target in common with the program
-                    p.targets && $2
-                        -- or IF the program targets are empty
-                        OR array_length(p.targets, 1) IS NULL
+              -- IF the ven targets have at least one target in common with the program
+                p.targets && $2
+                    -- or IF one of the (non-empty) nested target lists is a subset of the ven targets
+                    OR EXISTS (
+                        SELECT 1
+                        FROM jsonb_array_elements(p.nested_targets) AS g(target_list)
+                        WHERE jsonb_array_length(g.target_list) > 0
+                          AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $2
+                    )
+                    -- or IF both the event targets and nested targets are empty
+                    OR (
+                        array_length(p.targets, 1) IS NULL
+                        AND COALESCE(jsonb_array_length(p.nested_targets), 0) = 0
+                    )
                   )
             "#,
             id.as_str(),
@@ -411,22 +425,24 @@ impl PgProgramStorage {
         .fetch_one(&self.db)
         .await?;
 
-        // Limit the targets displayed to the VEN to the targets the VEN has access to.
-        // Compare to the spec v3.1.1, Definition.md:
-        //      Target hiding: For program and event objects, a VTN will only include requested targets in a response. This prevents VENs from learning targets that have
-        //      not been explicitly assigned to them by BL. Target hiding is not performed on ven, resource, or subscription objects as these objects are read-able only by a specific VEN.
-        pg_program.targets = intersection(&pg_program.targets, &ven_targets)
-            .into_iter()
-            .cloned()
-            .collect();
-
-        pg_program.try_into()
+        let mut program = Program::try_from(pg_program)?;
+        hide_targets(
+            &mut program.content.targets,
+            &mut program.content.nested_targets,
+            &ven_targets,
+        );
+        Ok(program)
     }
 
     async fn retrieve_all_without_client_id(
         &self,
         filter: &QueryParams,
     ) -> Result<Vec<Program>, AppError> {
+        // TODO: How does filtering by targets work?
+        //   Program visible by target filtering if:
+        //      - Exists a nested_target list that is a subset of filter.targets;
+        //      - All of filter.targets is in Program's regular targets;
+        //      - filter.targets is empty
         sqlx::query_as!(
             PostgresProgram,
             r#"
@@ -438,7 +454,8 @@ impl PgProgramStorage {
                    p.program_descriptions,
                    p.payload_descriptors,
                    p.targets AS "targets:Vec<Target>",
-                   p.attributes
+                   p.attributes,
+                   p.nested_targets
             FROM program p
             WHERE
               -- IF filter targets are empty, do not filter.
@@ -538,7 +555,13 @@ mod tests {
                     Target::from_str("group-1").unwrap(),
                     Target::from_str("private-value").unwrap(),
                 ],
-                nested_targets: None,
+                nested_targets: Some(vec![
+                    ["foo", "bar"]
+                        .iter()
+                        .map(|target| target.parse().unwrap())
+                        .collect(),
+                    vec!["baz".parse().unwrap()],
+                ]),
             },
         }
     }
@@ -563,10 +586,6 @@ mod tests {
                         .iter()
                         .map(|target| target.parse().unwrap())
                         .collect(),
-                    ["foo", "bar", "baz"]
-                        .iter()
-                        .map(|target| target.parse().unwrap())
-                        .collect(),
                 ]),
             },
         }
@@ -578,6 +597,7 @@ mod tests {
             content: ProgramRequest {
                 program_name: "program-3".to_string(),
                 targets: vec![],
+                nested_targets: None,
                 ..program_2().content
             },
             ..program_2()

@@ -163,7 +163,10 @@ pub struct ReportDescriptor {
     /// A list of lists of targets.
     #[serde(default)]
     #[serde_as(deserialize_as = "DefaultOnNull")]
-    #[validate(length(min = 1, max = 128))]
+    #[validate(
+        length(max = 128),
+        custom(function = "crate::target::validate_nested_targets")
+    )]
     pub nested_targets: Vec<Vec<Target>>,
     /// True if report should aggregate results from all targeted resources. False if report
     /// includes results for each resource.

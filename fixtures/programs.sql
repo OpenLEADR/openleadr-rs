@@ -5,7 +5,9 @@ INSERT INTO program (id,
                      interval_period,
                      program_descriptions,
                      payload_descriptors,
-                     targets)
+                     targets,
+                     nested_targets
+                     )
 VALUES ('program-1',
         '2024-07-25 08:31:10.776000 +00:00',
         '2024-07-25 08:31:10.776000 +00:00',
@@ -24,7 +26,8 @@ VALUES ('program-1',
             "payloadType": "EXPORT_PRICE"
           }
         ]',
-        ARRAY ['group-1', 'private-value']),
+        ARRAY ['group-1', 'private-value'],
+        '[["foo", "bar"], ["baz"]]'),
        ('program-2',
         '2024-07-25 08:31:10.776000 +00:00',
         '2024-07-25 08:31:10.776000 +00:00',
@@ -32,7 +35,8 @@ VALUES ('program-1',
         NULL,
         NULL,
         NULL,
-        ARRAY ['group-1', 'group-2']),
+        ARRAY ['group-1', 'group-2'],
+        '[["foo", "bar"]]'),
        ('program-3',
         '2024-07-25 08:31:10.776000 +00:00',
         '2024-07-25 08:31:10.776000 +00:00',
@@ -40,4 +44,5 @@ VALUES ('program-1',
         NULL,
         NULL,
         NULL,
-        ARRAY []::text[]);
+        ARRAY []::text[],
+        NULL);
