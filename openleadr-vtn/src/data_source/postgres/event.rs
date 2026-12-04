@@ -373,11 +373,6 @@ impl PgEventStorage {
             return Ok(vec![]);
         }
 
-        // TODO: How does filtering by targets work?
-        //   Event visible by target filtering if:
-        //      - Exists a nested_target list that is a subset of filter.targets;
-        //      - All of filter.targets is in Event's regular targets;
-        //      - filter.targets is empty
         sqlx::query_as!(
             PostgresEvent,
             r#"
@@ -399,7 +394,17 @@ impl PgEventStorage {
               -- according to the spec, we MUST only test query params
               -- against the event that the VEN object (and its resources) have as targets.
               -- Therefore, $2 is the intersection of the VEN targets and the filter targets.
-              AND (array_length($2::text[], 1) IS NULL OR e.targets && $2)
+              -- The filter also matches if one of the (non-empty) nested target lists is a subset of $2.
+              AND (
+                  array_length($2::text[], 1) IS NULL
+                  OR e.targets && $2
+                  OR EXISTS (
+                      SELECT 1
+                      FROM jsonb_array_elements(e.nested_targets) AS g(target_list)
+                      WHERE jsonb_array_length(g.target_list) > 0
+                        AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $2
+                  )
+              )
               AND (
                   -- IF the ven targets have at least one target in common with the event
                     e.targets && $3
@@ -496,11 +501,6 @@ impl PgEventStorage {
         &self,
         filter: &QueryParams,
     ) -> Result<Vec<Event>, AppError> {
-        // TODO: How does filtering by targets work?
-        //   Event visible by target filtering if:
-        //      - Exists a nested_target list that is a subset of filter.targets;
-        //      - All of filter.targets is in Event's regular targets;
-        //      - filter.targets is empty
         sqlx::query_as!(
             PostgresEvent,
             r#"
@@ -520,8 +520,18 @@ impl PgEventStorage {
             FROM event e
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- IF filter targets are empty, do not filter.
-              -- IF filter targets are not empty, filter only if they are in the event targets.
-              AND (array_length($2::text[], 1) IS NULL OR e.targets && $2)
+              -- IF filter targets are not empty, filter only if they are in the event targets,
+              -- or if one of the (non-empty) nested target lists is a subset of the filter targets.
+              AND (
+                  array_length($2::text[], 1) IS NULL
+                  OR e.targets && $2
+                  OR EXISTS (
+                      SELECT 1
+                      FROM jsonb_array_elements(e.nested_targets) AS g(target_list)
+                      WHERE jsonb_array_length(g.target_list) > 0
+                        AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $2
+                  )
+              )
             ORDER BY priority ASC, created_date_time DESC
             OFFSET $3 LIMIT $4
             "#,

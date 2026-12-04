@@ -320,11 +320,6 @@ impl PgProgramStorage {
             return Ok(vec![]);
         }
 
-        // TODO: How does filtering by targets work?
-        //   Program visible by target filtering if:
-        //      - Exists a nested_target list that is a subset of filter.targets;
-        //      - All of filter.targets is in Program's regular targets;
-        //      - filter.targets is empty
         sqlx::query_as!(
             PostgresProgram,
             r#"
@@ -343,7 +338,17 @@ impl PgProgramStorage {
               -- according to the spec, we MUST only test query params
               -- against the program that the VEN object (and its resources) have as targets.
               -- Therefore, $1 is the intersection of the VEN targets and the filter targets.
-              (array_length($1::text[], 1) IS NULL OR p.targets && $1)
+              -- The filter also matches if one of the (non-empty) nested target lists is a subset of $1.
+              (
+                  array_length($1::text[], 1) IS NULL
+                  OR p.targets && $1
+                  OR EXISTS (
+                      SELECT 1
+                      FROM jsonb_array_elements(p.nested_targets) AS g(target_list)
+                      WHERE jsonb_array_length(g.target_list) > 0
+                        AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $1
+                  )
+              )
               AND (
                   -- IF the ven targets have at least one target in common with the program
                     p.targets && $2
@@ -438,11 +443,6 @@ impl PgProgramStorage {
         &self,
         filter: &QueryParams,
     ) -> Result<Vec<Program>, AppError> {
-        // TODO: How does filtering by targets work?
-        //   Program visible by target filtering if:
-        //      - Exists a nested_target list that is a subset of filter.targets;
-        //      - All of filter.targets is in Program's regular targets;
-        //      - filter.targets is empty
         sqlx::query_as!(
             PostgresProgram,
             r#"
@@ -459,8 +459,18 @@ impl PgProgramStorage {
             FROM program p
             WHERE
               -- IF filter targets are empty, do not filter.
-              -- IF filter targets are not empty, filter only if they are in the program targets.
-              (array_length($1::text[], 1) IS NULL OR p.targets && $1)
+              -- IF filter targets are not empty, filter only if they are in the program targets,
+              -- or if one of the (non-empty) nested target lists is a subset of the filter targets.
+              (
+                  array_length($1::text[], 1) IS NULL
+                  OR p.targets && $1
+                  OR EXISTS (
+                      SELECT 1
+                      FROM jsonb_array_elements(p.nested_targets) AS g(target_list)
+                      WHERE jsonb_array_length(g.target_list) > 0
+                        AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $1
+                  )
+              )
               AND ($4::text IS NULL OR p.program_name = $4)
             ORDER BY created_date_time DESC
             OFFSET $2 LIMIT $3
@@ -555,13 +565,7 @@ mod tests {
                     Target::from_str("group-1").unwrap(),
                     Target::from_str("private-value").unwrap(),
                 ],
-                nested_targets: Some(vec![
-                    ["foo", "bar"]
-                        .iter()
-                        .map(|target| target.parse().unwrap())
-                        .collect(),
-                    vec!["baz".parse().unwrap()],
-                ]),
+                nested_targets: nested_targets(&[&["group-1", "private-value"], &["region-1"]]),
             },
         }
     }
@@ -581,12 +585,7 @@ mod tests {
                     Target::from_str("group-1").unwrap(),
                     Target::from_str("group-2").unwrap(),
                 ],
-                nested_targets: Some(vec![
-                    ["foo", "bar"]
-                        .iter()
-                        .map(|target| target.parse().unwrap())
-                        .collect(),
-                ]),
+                nested_targets: nested_targets(&[&["group-1"], &["group-2", "region-1"]]),
             },
         }
     }
@@ -621,6 +620,43 @@ mod tests {
             },
             ..program
         }
+    }
+
+    fn nested_targets(lists: &[&[&str]]) -> Option<Vec<Vec<Target>>> {
+        Some(
+            lists
+                .iter()
+                .map(|list| list.iter().map(|t| t.parse().unwrap()).collect())
+                .collect(),
+        )
+    }
+
+    /// Replaces the nested targets with the given (expected) target lists.
+    fn with_nested_targets(program: Program, lists: &[&[&str]]) -> Program {
+        Program {
+            content: ProgramRequest {
+                nested_targets: nested_targets(lists),
+                ..program.content
+            },
+            ..program
+        }
+    }
+
+    /// program-1 as seen by ven-1 (targets "group-1" and "private-value"): "region-1" list hidden
+    fn program_1_for_ven_1() -> Program {
+        with_nested_targets(program_1(), &[&["group-1", "private-value"]])
+    }
+
+    /// program-2 as seen by ven-1 (targets "group-1" and "private-value")
+    fn program_2_for_ven_1() -> Program {
+        with_nested_targets(without_targets(program_2(), ["group-2"]), &[&["group-1"]])
+    }
+
+    /// program-2 as seen by ven-2 (target "group-2"): all nested target lists hidden
+    fn program_2_for_ven_2() -> Program {
+        let mut program = without_targets(program_2(), ["group-1"]);
+        program.content.nested_targets = None;
+        program
     }
 
     mod get_all {
@@ -757,7 +793,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            assert_eq!(programs, vec![without_targets(program_2(), ["group-2"])]);
+            assert_eq!(programs, vec![program_2_for_ven_1()]);
 
             let programs = repo
                 .retrieve_all(
@@ -852,11 +888,7 @@ mod tests {
             assert_eq!(programs.len(), 3);
             assert_eq!(
                 programs,
-                vec![
-                    program_1(),
-                    without_targets(program_2(), ["group-2"]),
-                    program_3()
-                ]
+                vec![program_1_for_ven_1(), program_2_for_ven_1(), program_3()]
             );
 
             let programs = repo
@@ -870,10 +902,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(programs.len(), 2);
-            assert_eq!(
-                programs,
-                vec![program_1(), without_targets(program_2(), ["group-2"])]
-            );
+            assert_eq!(programs, vec![program_1_for_ven_1(), program_2_for_ven_1()]);
 
             let programs = repo
                 .retrieve_all(
@@ -889,10 +918,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(programs.len(), 2);
-            assert_eq!(
-                programs,
-                vec![program_1(), without_targets(program_2(), ["group-2"])]
-            );
+            assert_eq!(programs, vec![program_1_for_ven_1(), program_2_for_ven_1()]);
 
             // filtering on "group-2" should not have any effect on the result
             // compared to no filtering as ven_1 does not have access to "group-2"
@@ -930,10 +956,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(programs.len(), 2);
-            assert_eq!(
-                programs,
-                vec![without_targets(program_2(), ["group-1"]), program_3()]
-            );
+            assert_eq!(programs, vec![program_2_for_ven_2(), program_3()]);
 
             // filtering on "group-1" should not have any effect on the result
             // compared to no filtering as ven_2 does not have access to "group-1"
@@ -1020,7 +1043,7 @@ mod tests {
                 .retrieve(&"program-2".parse().unwrap(), &Some(ven_2.clone()))
                 .await
                 .unwrap();
-            assert_eq!(program, without_targets(program_2(), ["group-1"]));
+            assert_eq!(program, program_2_for_ven_2());
             let program = repo
                 .retrieve(&"program-3".parse().unwrap(), &Some(ven_2.clone()))
                 .await
