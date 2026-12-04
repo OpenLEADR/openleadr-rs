@@ -1,0 +1,152 @@
+-- Self-contained fixture for testing nested targets: visibility and target hiding for VEN clients.
+-- Does not depend on (and does not conflict with) the other fixtures.
+--
+-- Effective VEN targets (VEN targets + targets of its resources):
+--   ven-nested-1:  group-1, region-1
+--   ven-nested-2:  group-1, region-2
+--   ven-nested-3:  group-2, region-2   (region-2 via resource-nested-1)
+--   ven-nested-4:  group-1
+--
+-- A nested target list matches a VEN if the VEN has ALL targets in that list.
+-- An object is visible to a VEN if any of its targets matches, if any nested target list matches,
+-- or if it has neither targets nor nested targets.
+
+INSERT INTO ven (id,
+                 created_date_time,
+                 modification_date_time,
+                 ven_name,
+                 attributes,
+                 targets,
+                 client_id)
+VALUES ('ven-nested-1',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'ven-nested-1-name',
+        NULL,
+        ARRAY ['group-1', 'region-1'],
+        'ven-nested-1-client-id'),
+       ('ven-nested-2',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'ven-nested-2-name',
+        NULL,
+        ARRAY ['group-1', 'region-2'],
+        'ven-nested-2-client-id'),
+       ('ven-nested-3',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'ven-nested-3-name',
+        NULL,
+        ARRAY ['group-2'],
+        'ven-nested-3-client-id'),
+       ('ven-nested-4',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'ven-nested-4-name',
+        NULL,
+        ARRAY ['group-1'],
+        'ven-nested-4-client-id');
+
+INSERT INTO resource (id,
+                      created_date_time,
+                      modification_date_time,
+                      resource_name,
+                      ven_id,
+                      attributes,
+                      targets)
+VALUES ('resource-nested-1',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'resource-nested-1-name',
+        'ven-nested-3',
+        NULL,
+        ARRAY ['region-2']);
+
+-- program-nested-1: a single nested target list
+-- program-nested-2: two nested target lists, each matching a different VEN
+-- program-nested-3: both targets and nested targets, matched by different VENs
+-- program-nested-4: explicitly empty nested targets and no targets, visible to every VEN
+INSERT INTO program (id,
+                     created_date_time,
+                     modification_date_time,
+                     program_name,
+                     interval_period,
+                     program_descriptions,
+                     payload_descriptors,
+                     targets,
+                     nested_targets)
+VALUES ('program-nested-1',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'program-nested-1',
+        NULL,
+        NULL,
+        NULL,
+        ARRAY []::text[],
+        '[["group-1", "region-1"]]'),
+       ('program-nested-2',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'program-nested-2',
+        NULL,
+        NULL,
+        NULL,
+        ARRAY []::text[],
+        '[["group-1", "region-1"], ["group-2", "region-2"]]'),
+       ('program-nested-3',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'program-nested-3',
+        NULL,
+        NULL,
+        NULL,
+        ARRAY ['group-1'],
+        '[["group-2", "region-2"]]'),
+       ('program-nested-4',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'program-nested-4',
+        NULL,
+        NULL,
+        NULL,
+        ARRAY []::text[],
+        '[]');
+
+-- event-nested-1: two nested target lists, each matching a different VEN
+-- event-nested-2: both targets and a single-target nested list
+INSERT INTO event (id,
+                   created_date_time,
+                   modification_date_time,
+                   program_id,
+                   event_name,
+                   priority,
+                   targets,
+                   report_descriptors,
+                   payload_descriptors,
+                   interval_period,
+                   intervals,
+                   nested_targets)
+VALUES ('event-nested-1',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'program-nested-1',
+        'event-nested-1-name',
+        NULL,
+        ARRAY []::text[],
+        NULL,
+        NULL,
+        NULL,
+        '[]'::jsonb,
+        '[["group-1", "region-1"], ["group-2", "region-2"]]'),
+       ('event-nested-2',
+        '2024-07-25 08:31:10.776000 +00:00',
+        '2024-07-25 08:31:10.776000 +00:00',
+        'program-nested-1',
+        'event-nested-2-name',
+        NULL,
+        ARRAY ['group-1'],
+        NULL,
+        NULL,
+        NULL,
+        '[]'::jsonb,
+        '[["region-2"]]');
