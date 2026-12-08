@@ -518,7 +518,7 @@ mod tests {
         event::{EventInterval, EventRequest, EventType, EventValuesMap},
         interval::IntervalPeriod,
         target::Target,
-        values_map::Value,
+        values_map::{Value, ValueType, ValuesMap},
     };
 
     impl Default for QueryParams {
@@ -565,7 +565,16 @@ mod tests {
                         values: vec![Value::Number(0.17)],
                     }],
                 }]),
-                attributes: None,
+                attributes: Some(vec![
+                    ValuesMap {
+                        value_type: ValueType("MAX_POWER_CONSUMPTION".to_string()),
+                        values: vec![Value::Number(11.5)],
+                    },
+                    ValuesMap {
+                        value_type: ValueType("DESCRIPTION".to_string()),
+                        values: vec![Value::String("event-1-description".to_string())],
+                    },
+                ]),
             },
         }
     }
@@ -592,7 +601,10 @@ mod tests {
                         values: vec![Value::String("value".to_string())],
                     }],
                 }]),
-                attributes: None,
+                attributes: Some(vec![ValuesMap {
+                    value_type: ValueType("PRIVATE_FLAG".to_string()),
+                    values: vec![Value::Boolean(true), Value::Boolean(false)],
+                }]),
             },
         }
     }
@@ -607,6 +619,7 @@ mod tests {
                     Target::from_str("target-1").unwrap(),
                     Target::from_str("somewhere-in-the-nowhere").unwrap(),
                 ],
+                attributes: None,
                 ..event_2().content
             },
             ..event_2()
@@ -623,6 +636,10 @@ mod tests {
                     Target::from_str("target-1").unwrap(),
                     Target::from_str("group-1").unwrap(),
                 ],
+                attributes: Some(vec![ValuesMap {
+                    value_type: ValueType("PRIVATE_COUNT".to_string()),
+                    values: (0..3).map(Value::Integer).collect(),
+                }]),
                 ..event_2().content
             },
             ..event_2()
@@ -636,6 +653,7 @@ mod tests {
                 program_id: "program-3".parse().unwrap(),
                 event_name: Some("event-5-name".to_string()),
                 targets: vec![],
+                attributes: None,
                 ..event_2().content
             },
             ..event_2()
