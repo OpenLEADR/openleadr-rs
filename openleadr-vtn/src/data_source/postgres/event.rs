@@ -48,6 +48,7 @@ struct PostgresEvent {
     interval_period: Option<serde_json::Value>,
     intervals: serde_json::Value,
     nested_targets: Option<serde_json::Value>,
+    attributes: Option<serde_json::Value>,
 }
 
 impl TryFrom<PostgresEvent> for Event {
@@ -103,6 +104,18 @@ impl TryFrom<PostgresEvent> for Event {
                 .map_err(AppError::SerdeJsonInternalServerError)?,
         };
 
+        let attributes = match value.attributes {
+            None => None,
+            Some(t) => serde_json::from_value(t)
+                .inspect_err(|err| {
+                    error!(
+                        ?err,
+                        "Failed to deserialize JSON from DB to `Vec<ValuesMap>`"
+                    )
+                })
+                .map_err(AppError::SerdeJsonInternalServerError)?,
+        };
+
         Ok(Self {
             id: EventId::from_str(&value.id)?,
             created_date_time: value.created_date_time,
@@ -127,7 +140,7 @@ impl TryFrom<PostgresEvent> for Event {
                 intervals: serde_json::from_value(value.intervals)
                     .map_err(AppError::SerdeJsonInternalServerError)?,
                 nested_targets,
-                attributes: None,
+                attributes,
             },
         })
     }
@@ -164,12 +177,13 @@ impl Crud for PgEventStorage {
                 interval_period,
                 intervals,
                 duration,
-                nested_targets)
+                nested_targets,
+                attributes)
             VALUES (
-                gen_random_uuid (),
+                gen_random_uuid(),
                 now(),
                 now(),
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             RETURNING id,
                 created_date_time,
                 modification_date_time,
@@ -182,7 +196,8 @@ impl Crud for PgEventStorage {
                 interval_period,
                 intervals,
                 duration,
-                nested_targets
+                nested_targets,
+                attributes
             "#,
             new.program_id.as_str(),
             new.event_name,
@@ -193,7 +208,8 @@ impl Crud for PgEventStorage {
             to_json_value(new.interval_period)?,
             serde_json::to_value(&new.intervals).map_err(AppError::SerdeJsonBadRequest)?,
             new.duration.map(|d| d.to_string()),
-            to_json_value(new.nested_targets)?
+            to_json_value(new.nested_targets)?,
+            to_json_value(new.attributes)?,
         )
         .fetch_one(&self.db)
         .await?
@@ -246,7 +262,8 @@ impl Crud for PgEventStorage {
                 interval_period = $8,
                 intervals = $9,
                 duration = $10,
-                nested_targets = $11
+                nested_targets = $11,
+                attributes = $12
             WHERE id = $1
             RETURNING
                 id,
@@ -261,7 +278,8 @@ impl Crud for PgEventStorage {
                 interval_period,
                 intervals,
                 duration,
-                nested_targets
+                nested_targets,
+                attributes
             "#,
             id.as_str(),
             new.program_id.as_str(),
@@ -273,7 +291,8 @@ impl Crud for PgEventStorage {
             to_json_value(new.interval_period)?,
             serde_json::to_value(&new.intervals).map_err(AppError::SerdeJsonBadRequest)?,
             new.duration.map(|d| d.to_string()),
-            to_json_value(new.nested_targets)?
+            to_json_value(new.nested_targets)?,
+            to_json_value(new.attributes)?
         )
         .fetch_one(&self.db)
         .await?
@@ -308,7 +327,8 @@ impl Crud for PgEventStorage {
                 interval_period,
                 intervals,
                 duration,
-                nested_targets
+                nested_targets,
+                attributes
             "#,
             id.as_str()
         )
@@ -345,7 +365,8 @@ pub(super) async fn delete_events_by_program_id(
             interval_period,
             intervals,
             duration,
-            nested_targets
+            nested_targets,
+            attributes
         "#,
         program_id.as_str()
     )
@@ -389,7 +410,8 @@ impl PgEventStorage {
                    e.interval_period,
                    e.intervals,
                    e.duration,
-                   e.nested_targets
+                   e.nested_targets,
+                   e.attributes
             FROM event e
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- according to the spec, we MUST only test query params
@@ -472,7 +494,8 @@ impl PgEventStorage {
                    e.interval_period,
                    e.intervals,
                    e.duration,
-                   e.nested_targets
+                   e.nested_targets,
+                   e.attributes
             FROM event e
             WHERE e.id = $1
               AND (
@@ -526,7 +549,8 @@ impl PgEventStorage {
                    e.interval_period,
                    e.intervals,
                    e.duration,
-                   e.nested_targets
+                   e.nested_targets,
+                   e.attributes
             FROM event e
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- IF filter targets are empty, do not filter.
@@ -572,7 +596,8 @@ impl PgEventStorage {
                    e.interval_period,
                    e.intervals,
                    e.duration,
-                   e.nested_targets
+                   e.nested_targets,
+                   e.attributes
             FROM event e
             WHERE e.id = $1
             "#,
