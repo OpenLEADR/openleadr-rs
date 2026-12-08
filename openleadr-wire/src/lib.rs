@@ -30,14 +30,25 @@ pub mod ven;
 pub mod serde_rfc3339 {
     use super::*;
 
-    use chrono::{DateTime, TimeZone, Utc};
+    use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
 
+    /// Writes UTC with a `Z`, as OpenADR 3 requires, instead of `+00:00`.
     pub fn serialize<S, Tz>(time: &DateTime<Tz>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
         Tz: TimeZone,
     {
-        serializer.serialize_str(&time.to_rfc3339())
+        serializer.serialize_str(&time.to_rfc3339_opts(SecondsFormat::AutoSi, true))
+    }
+
+    /// Besides RFC 3339, OpenADR 3 requires a capital `T` and `Z`, and forbids the `-00:00`
+    /// offset. `chrono` also accepts a lowercase `t` or `z`, a space as separator, and the
+    /// Unicode minus sign `−` in the offset.
+    fn is_openadr_datetime(rfc_str: &str) -> bool {
+        rfc_str.is_ascii()
+            && rfc_str.as_bytes().get(10) == Some(&b'T')
+            && !rfc_str.ends_with('z')
+            && !rfc_str.ends_with("-00:00")
     }
 
     pub fn deserialize<'de, D>(deserializer: D) -> Result<DateTime<Utc>, D::Error>
@@ -47,8 +58,8 @@ pub mod serde_rfc3339 {
         let rfc_str = <String as Deserialize>::deserialize(deserializer)?;
 
         match DateTime::parse_from_rfc3339(&rfc_str) {
-            Ok(datetime) => Ok(datetime.into()),
-            Err(_) => Err(serde::de::Error::invalid_value(
+            Ok(datetime) if is_openadr_datetime(&rfc_str) => Ok(datetime.into()),
+            _ => Err(serde::de::Error::invalid_value(
                 Unexpected::Str(&rfc_str),
                 &"Invalid RFC3339 string",
             )),
@@ -179,13 +190,98 @@ impl<'de> Deserialize<'de> for Duration {
         D: Deserializer<'de>,
     {
         let raw = String::deserialize(deserializer)?;
+
+        if !is_schema_duration(&raw) {
+            return Err(serde::de::Error::invalid_value(
+                Unexpected::Str(&raw),
+                &"an ISO 8601 duration",
+            ));
+        }
+
         let duration = raw
             .parse::<iso8601_duration::Duration>()
             .map_err(|_| "iso8601_duration::ParseDurationError")
             .map_err(serde::de::Error::custom)?;
 
+        // `iso8601_duration` stores each number in an `f32`, which overflows to infinity, and
+        // an infinite duration would be written as `inf`, which is not a valid duration.
+        let iso8601_duration::Duration {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+        } = duration;
+
+        if ![year, month, day, hour, minute, second]
+            .iter()
+            .all(|value| value.is_finite())
+        {
+            return Err(serde::de::Error::invalid_value(
+                Unexpected::Str(&raw),
+                &"a duration that fits in an f32",
+            ));
+        }
+
         Ok(Self(duration))
     }
+}
+
+/// Whether `s` matches the pattern of the `duration` schema of OpenADR 3, without its optional
+/// leading `-`, which `iso8601_duration` cannot parse anyway. Unlike `iso8601_duration`, the
+/// pattern only allows whole numbers, except for the seconds.
+fn is_schema_duration(s: &str) -> bool {
+    /// Checks that `part` is a list of numbers, each followed by one of `units`, in order.
+    fn has_components(mut part: &str, units: &[&[u8]], fraction_unit: Option<u8>) -> bool {
+        let mut units = units.iter();
+
+        while !part.is_empty() {
+            let bytes = part.as_bytes();
+            let mut len = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+
+            if len == 0 {
+                return false;
+            }
+
+            if let Some(fraction_unit) = fraction_unit
+                && bytes.get(len) == Some(&b'.')
+            {
+                let fraction = bytes[len + 1..]
+                    .iter()
+                    .take_while(|b| b.is_ascii_digit())
+                    .count();
+
+                if fraction == 0 || bytes.get(len + 1 + fraction) != Some(&fraction_unit) {
+                    return false;
+                }
+
+                len += 1 + fraction;
+            }
+
+            let Some(unit) = bytes.get(len) else {
+                return false;
+            };
+
+            if !units.by_ref().any(|allowed| allowed.contains(unit)) {
+                return false;
+            }
+
+            part = &part[len + 1..];
+        }
+
+        true
+    }
+
+    let Some(rest) = s.strip_prefix('P') else {
+        return false;
+    };
+    let (date, time) = rest.split_once('T').unwrap_or((rest, ""));
+    let starts_with_digit = |part: &str| part.as_bytes().first().is_some_and(u8::is_ascii_digit);
+
+    (starts_with_digit(date) || (date.is_empty() && starts_with_digit(time)))
+        && has_components(date, &[b"Y", b"M", b"DW"], None)
+        && has_components(time, &[b"H", b"M", b"S"], Some(b'S'))
 }
 
 impl Serialize for Duration {
@@ -594,6 +690,8 @@ mod tests {
             "2019-03-26T14:00:00.9Z",
             "2019-03-26T14:00:00.4999Z",
             "1969-03-26T14:00:00.4999Z",
+            "2019-03-26T14:00:00+00:00",
+            "2019-03-26T16:00:00+02:00",
         ];
 
         for valid in valid_dates {
@@ -604,6 +702,12 @@ mod tests {
         }
 
         let invalid_dates = [
+            "2019-03-26t14:00:00Z",
+            "2019-03-26T14:00:00z",
+            "2019-03-26 14:00:00Z",
+            "2019-03-26T14:00:00-00:00",
+            "2019-03-26T14:00:00\u{2212}00:00",
+            "2019-03-26T14:00:00\u{2212}02:00",
             "2019-03-26T14:00:00,999Z",
             "2019-03-26T10:00-04",
             "2019-03-26T14:00.9Z",
@@ -633,6 +737,61 @@ mod tests {
                     .unwrap_err()
                     .to_string()
                     .contains("Invalid RFC3339 string")
+            );
+        }
+    }
+    #[test]
+    fn serialize_datetime_in_utc_with_z() {
+        use serde::Serialize;
+
+        #[derive(Serialize)]
+        struct Test(#[serde(with = "super::serde_rfc3339")] DateTime<Utc>);
+
+        let time = "2023-06-15T11:30:00+02:00".parse().unwrap();
+
+        assert_eq!(
+            serde_json::to_string(&Test(time)).unwrap(),
+            r#""2023-06-15T09:30:00Z""#
+        );
+    }
+
+    #[test]
+    fn deserialize_duration() {
+        let valid_durations = [
+            "PT1H",
+            "P9999Y",
+            "P1W",
+            "P1Y2M3DT4H5M6S",
+            "PT0.5S",
+            "PT36H",
+            "P0Y0M0DT1H0M0S",
+        ];
+
+        for valid in valid_durations {
+            assert!(
+                serde_json::from_str::<super::Duration>(&format!("\"{valid}\"")).is_ok(),
+                "{valid} should be accepted"
+            );
+        }
+
+        let invalid_durations = [
+            "P", "PT", "pt1h", "P1H", "1H", "PT-1H", "PT1.5H", "P0.5Y", "PT1,5S", "P1Y1Y", "P1M1Y",
+            "PT1H ",
+        ];
+
+        let overflowing = [
+            format!("P{}Y", "9".repeat(40)),
+            format!("PT{}S", "9".repeat(40)),
+        ];
+
+        for invalid in invalid_durations
+            .iter()
+            .copied()
+            .chain(overflowing.iter().map(String::as_str))
+        {
+            assert!(
+                serde_json::from_str::<super::Duration>(&format!("\"{invalid}\"")).is_err(),
+                "{invalid} should be refused"
             );
         }
     }
