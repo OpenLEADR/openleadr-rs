@@ -43,6 +43,7 @@ struct PostgresEvent {
     payload_descriptors: Option<serde_json::Value>,
     interval_period: Option<serde_json::Value>,
     intervals: serde_json::Value,
+    attributes: Option<serde_json::Value>,
 }
 
 impl TryFrom<PostgresEvent> for Event {
@@ -86,6 +87,18 @@ impl TryFrom<PostgresEvent> for Event {
                 .map_err(AppError::SerdeJsonInternalServerError)?,
         };
 
+        let attributes = match value.attributes {
+            None => None,
+            Some(t) => serde_json::from_value(t)
+                .inspect_err(|err| {
+                    error!(
+                        ?err,
+                        "Failed to deserialize JSON from DB to `Vec<ValuesMap>`"
+                    )
+                })
+                .map_err(AppError::SerdeJsonInternalServerError)?,
+        };
+
         Ok(Self {
             id: EventId::from_str(&value.id)?,
             created_date_time: value.created_date_time,
@@ -109,7 +122,7 @@ impl TryFrom<PostgresEvent> for Event {
                 interval_period,
                 intervals: serde_json::from_value(value.intervals)
                     .map_err(AppError::SerdeJsonInternalServerError)?,
-                attributes: None,
+                attributes,
             },
         })
     }
@@ -132,8 +145,21 @@ impl Crud for PgEventStorage {
         Ok(sqlx::query_as!(
             PostgresEvent,
             r#"
-            INSERT INTO event (id, created_date_time, modification_date_time, program_id, event_name, priority, targets, report_descriptors, payload_descriptors, interval_period, intervals, duration)
-            VALUES (gen_random_uuid(), now(), now(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
+            INSERT INTO event (
+                id,
+                created_date_time,
+                modification_date_time,
+                program_id,
+                event_name,
+                priority,
+                targets,
+                report_descriptors,
+                payload_descriptors,
+                interval_period,
+                intervals,
+                duration,
+                attributes
+            ) VALUES (gen_random_uuid(), now(), now(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             RETURNING
                 id,
                 created_date_time,
@@ -146,7 +172,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors,
                 interval_period,
                 intervals,
-                duration
+                duration,
+                attributes
             "#,
             new.program_id.as_str(),
             new.event_name,
@@ -157,11 +184,11 @@ impl Crud for PgEventStorage {
             to_json_value(new.interval_period)?,
             serde_json::to_value(&new.intervals).map_err(AppError::SerdeJsonBadRequest)?,
             new.duration.map(|d| d.to_string()),
+            to_json_value(new.attributes)?,
         )
-            .fetch_one(&self.db)
-            .await?
-            .try_into()?
-        )
+        .fetch_one(&self.db)
+        .await?
+        .try_into()?)
     }
 
     /// The `client_id` is set if the request has [`ReadTargets`](Scope::ReadTargets) scope (VEN clients).
@@ -209,7 +236,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors = $7,
                 interval_period = $8,
                 intervals = $9,
-                duration = $10
+                duration = $10,
+                attributes = $11
             WHERE id = $1
             RETURNING
                 id,
@@ -223,7 +251,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors,
                 interval_period,
                 intervals,
-                duration
+                duration,
+                attributes
             "#,
             id.as_str(),
             new.program_id.as_str(),
@@ -234,7 +263,8 @@ impl Crud for PgEventStorage {
             to_json_value(new.payload_descriptors)?,
             to_json_value(new.interval_period)?,
             serde_json::to_value(&new.intervals).map_err(AppError::SerdeJsonBadRequest)?,
-            new.duration.map(|d| d.to_string())
+            new.duration.map(|d| d.to_string()),
+            to_json_value(new.attributes)?
         )
         .fetch_one(&self.db)
         .await?
@@ -264,7 +294,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors,
                 interval_period,
                 intervals,
-                duration
+                duration,
+                attributes
             "#,
             id.as_str()
         )
@@ -306,7 +337,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.attributes
             FROM event e
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- according to the spec, we MUST only test query params
@@ -372,7 +404,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.attributes
             FROM event e
             WHERE e.id = $1
               AND (
@@ -418,7 +451,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.attributes
             FROM event e
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- IF filter targets are empty, do not filter.
@@ -454,7 +488,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.attributes
             FROM event e
             WHERE e.id = $1
             "#,
