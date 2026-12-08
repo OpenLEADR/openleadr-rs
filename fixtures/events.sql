@@ -1,5 +1,5 @@
 INSERT INTO event (id, created_date_time, modification_date_time, program_id, event_name, priority, targets,
-                   report_descriptors, payload_descriptors, interval_period, intervals)
+                   report_descriptors, payload_descriptors, interval_period, intervals, attributes)
 VALUES ('event-1',
         '2024-07-25 08:31:10.776000 +00:00',
         '2024-07-25 08:31:10.776000 +00:00',
@@ -31,6 +31,20 @@ VALUES ('event-1',
               "randomizeStart": "P0Y0M0DT1H0M0S"
             }
           }
+        ]'::jsonb,
+        '[
+          {
+            "type": "MAX_POWER_CONSUMPTION",
+            "values": [
+              11.5
+            ]
+          },
+          {
+            "type": "DESCRIPTION",
+            "values": [
+              "event-1-description"
+            ]
+          }
         ]'::jsonb),
        ('event-2',
         '2024-07-25 08:31:10.776000 +00:00',
@@ -52,6 +66,15 @@ VALUES ('event-1',
                   "value"
                 ]
               }
+            ]
+          }
+        ]'::jsonb,
+        '[
+          {
+            "type": "PRIVATE_FLAG",
+            "values": [
+              true,
+              false
             ]
           }
         ]'::jsonb),
@@ -77,7 +100,8 @@ VALUES ('event-1',
               }
             ]
           }
-        ]'::jsonb),
+        ]'::jsonb,
+        null),
        ('event-4',
         '2024-07-25 08:31:10.776000 +00:00',
         '2024-07-25 08:31:10.776000 +00:00',
@@ -98,6 +122,16 @@ VALUES ('event-1',
                   "value"
                 ]
               }
+            ]
+          }
+        ]'::jsonb,
+        '[
+          {
+            "type": "PRIVATE_COUNT",
+            "values": [
+              0,
+              1,
+              2
             ]
           }
         ]'::jsonb),
@@ -123,4 +157,5 @@ VALUES ('event-1',
               }
             ]
           }
-        ]'::jsonb);
+        ]'::jsonb,
+        null);
