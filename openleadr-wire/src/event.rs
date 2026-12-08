@@ -266,7 +266,7 @@ pub struct EventInterval {
     /// Defines default start and durations of intervals.
     pub interval_period: Option<IntervalPeriod>,
     /// A list of valuesMap objects.
-    #[validate(length(min = 1))]
+    #[validate(length(min = 1), nested)]
     pub payloads: Vec<EventValuesMap>,
 }
 
