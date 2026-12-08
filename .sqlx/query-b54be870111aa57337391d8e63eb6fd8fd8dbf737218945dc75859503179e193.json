@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        DELETE\n        FROM event\n        WHERE program_id = $1\n        RETURNING\n            id,\n            created_date_time,\n            modification_date_time,\n            program_id,\n            event_name,\n            priority,\n            targets as \"targets:Vec<Target>\",\n            report_descriptors,\n            payload_descriptors,\n            interval_period,\n            intervals,\n            duration,\n            nested_targets\n        ",
+  "query": "\n        DELETE\n        FROM event\n        WHERE program_id = $1\n        RETURNING\n            id,\n            created_date_time,\n            modification_date_time,\n            program_id,\n            event_name,\n            priority,\n            targets as \"targets:Vec<Target>\",\n            report_descriptors,\n            payload_descriptors,\n            interval_period,\n            intervals,\n            duration,\n            nested_targets,\n            attributes\n        ",
   "describe": {
     "columns": [
       {
@@ -67,6 +67,11 @@
         "ordinal": 12,
         "name": "nested_targets",
         "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 13,
+        "name": "attributes",
+        "type_info": "Jsonb"
       }
     ],
     "parameters": {
@@ -87,8 +92,9 @@
       true,
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "43157533da975d3bede370e9d3a1d32ade2626303504bf17d4f42a25cba9acb9"
+  "hash": "b54be870111aa57337391d8e63eb6fd8fd8dbf737218945dc75859503179e193"
 }

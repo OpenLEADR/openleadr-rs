@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            INSERT INTO event (\n                id,\n                created_date_time,\n                modification_date_time,\n                program_id,\n                event_name,\n                priority,\n                targets,\n                report_descriptors,\n                payload_descriptors,\n                interval_period,\n                intervals,\n                duration,\n                nested_targets)\n            VALUES (\n                gen_random_uuid (),\n                now(),\n                now(),\n                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n            RETURNING id,\n                created_date_time,\n                modification_date_time,\n                program_id,\n                event_name,\n                priority,\n                targets AS \"targets:Vec<Target>\",\n                report_descriptors,\n                payload_descriptors,\n                interval_period,\n                intervals,\n                duration,\n                nested_targets\n            ",
+  "query": "\n            UPDATE event\n            SET modification_date_time = now(),\n                program_id = $2,\n                event_name = $3,\n                priority = $4,\n                targets = $5,\n                report_descriptors = $6,\n                payload_descriptors = $7,\n                interval_period = $8,\n                intervals = $9,\n                duration = $10,\n                nested_targets = $11,\n                attributes = $12\n            WHERE id = $1\n            RETURNING\n                id,\n                created_date_time,\n                modification_date_time,\n                program_id,\n                event_name,\n                priority,\n                targets as \"targets:Vec<Target>\",\n                report_descriptors,\n                payload_descriptors,\n                interval_period,\n                intervals,\n                duration,\n                nested_targets,\n                attributes\n            ",
   "describe": {
     "columns": [
       {
@@ -67,10 +67,16 @@
         "ordinal": 12,
         "name": "nested_targets",
         "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 13,
+        "name": "attributes",
+        "type_info": "Jsonb"
       }
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Text",
         "Text",
         "Int8",
@@ -80,6 +86,7 @@
         "Jsonb",
         "Jsonb",
         "Text",
+        "Jsonb",
         "Jsonb"
       ]
     },
@@ -96,8 +103,9 @@
       true,
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "771b9d7aae3fcd5023bcca2ed053af9adc8c194e7cd666319c1e0aad51cc6433"
+  "hash": "839333551767199f195c6bf865dfa3ff93fe71388932aef36f7e60a308233564"
 }
