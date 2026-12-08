@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            DELETE\n            FROM event\n            WHERE id = $1\n            RETURNING\n                id,\n                created_date_time,\n                modification_date_time,\n                program_id,\n                event_name,\n                priority,\n                targets as \"targets:Vec<Target>\",\n                report_descriptors,\n                payload_descriptors,\n                interval_period,\n                intervals,\n                duration\n            ",
+  "query": "\n            UPDATE event\n            SET modification_date_time = now(),\n                program_id = $2,\n                event_name = $3,\n                priority = $4,\n                targets = $5,\n                report_descriptors = $6,\n                payload_descriptors = $7,\n                interval_period = $8,\n                intervals = $9,\n                duration = $10,\n                attributes = $11\n            WHERE id = $1\n            RETURNING\n                id,\n                created_date_time,\n                modification_date_time,\n                program_id,\n                event_name,\n                priority,\n                targets as \"targets:Vec<Target>\",\n                report_descriptors,\n                payload_descriptors,\n                interval_period,\n                intervals,\n                duration,\n                attributes\n            ",
   "describe": {
     "columns": [
       {
@@ -62,11 +62,26 @@
         "ordinal": 11,
         "name": "duration",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "attributes",
+        "type_info": "Jsonb"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "TextArray",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Text",
+        "Jsonb"
       ]
     },
     "nullable": [
@@ -81,8 +96,9 @@
       true,
       true,
       false,
+      true,
       true
     ]
   },
-  "hash": "f9afbfbb66837dc77385945165475a246b359ecde9a7db74acbabbe8f7676c46"
+  "hash": "b0bc9d0eeac1b1567c93877801333127541decbe0a70bb207335013b350ef6e3"
 }
