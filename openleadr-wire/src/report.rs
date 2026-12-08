@@ -20,6 +20,7 @@ use validator::{Validate, ValidateRange};
 pub struct MqttUploadRequest {
     pub object_type: ObjectType,
     pub operation: UploadOperation,
+    #[validate(nested)]
     pub object: ReportRequest,
 }
 

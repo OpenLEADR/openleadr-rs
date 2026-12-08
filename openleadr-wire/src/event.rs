@@ -55,6 +55,7 @@ pub struct EventRequest {
     #[serde_as(deserialize_as = "DefaultOnNull")]
     pub targets: Vec<Target>,
     /// A list of reportDescriptor objects. Used to request reports from VEN.
+    #[validate(nested)]
     pub report_descriptors: Option<Vec<ReportDescriptor>>,
     /// A list of payloadDescriptor objects.
     pub payload_descriptors: Option<Vec<EventPayloadDescriptor>>,
@@ -238,7 +239,7 @@ pub struct EventInterval {
     /// Defines default start and durations of intervals.
     pub interval_period: Option<IntervalPeriod>,
     /// A list of valuesMap objects.
-    #[validate(length(min = 1))]
+    #[validate(length(min = 1), nested)]
     pub payloads: Vec<EventValuesMap>,
 }
 
