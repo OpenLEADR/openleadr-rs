@@ -624,7 +624,7 @@ mod tests {
             "payloadType":"CURVE",
             "currency": "EUR",
             "curveUnits": {"yUnits": "LINES OF CODE", "xUnits": "HOUR" },
-            "payloadLabel": "foo"
+            "payloadLabel": "label"
         }"#;
 
         let expected = EventPayloadDescriptor {

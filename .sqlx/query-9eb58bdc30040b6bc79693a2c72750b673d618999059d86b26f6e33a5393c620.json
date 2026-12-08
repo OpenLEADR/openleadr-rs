@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT e.id,\n                   e.created_date_time,\n                   e.modification_date_time,\n                   e.program_id,\n                   e.event_name,\n                   e.priority,\n                   e.targets as \"targets:Vec<Target>\",\n                   e.report_descriptors,\n                   e.payload_descriptors,\n                   e.interval_period,\n                   e.intervals,\n                   e.duration,\n                   e.nested_targets\n            FROM event e\n            WHERE e.id = $1\n              AND (\n                  -- IF the ven targets have at least one target in common with the event\n                    e.targets && $2\n                        -- or IF one of the (non-empty) nested target lists is a subset of the ven targets\n                        OR EXISTS (\n                            SELECT 1\n                            FROM jsonb_array_elements(e.nested_targets) AS g(target_list)\n                            WHERE jsonb_array_length(g.target_list) > 0\n                              AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $2\n                        )\n                        -- or IF both the event targets and nested targets are empty\n                        OR (\n                            array_length(e.targets, 1) IS NULL\n                            AND COALESCE(jsonb_array_length(e.nested_targets), 0) = 0\n                        )\n                  )\n            ",
+  "query": "\n            INSERT INTO event (\n                id,\n                created_date_time,\n                modification_date_time,\n                program_id,\n                event_name,\n                priority,\n                targets,\n                report_descriptors,\n                payload_descriptors,\n                interval_period,\n                intervals,\n                duration,\n                nested_targets,\n                attributes)\n            VALUES (\n                gen_random_uuid(),\n                now(),\n                now(),\n                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)\n            RETURNING id,\n                created_date_time,\n                modification_date_time,\n                program_id,\n                event_name,\n                priority,\n                targets AS \"targets:Vec<Target>\",\n                report_descriptors,\n                payload_descriptors,\n                interval_period,\n                intervals,\n                duration,\n                nested_targets,\n                attributes\n            ",
   "describe": {
     "columns": [
       {
@@ -67,12 +67,26 @@
         "ordinal": 12,
         "name": "nested_targets",
         "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 13,
+        "name": "attributes",
+        "type_info": "Jsonb"
       }
     ],
     "parameters": {
       "Left": [
         "Text",
-        "TextArray"
+        "Text",
+        "Int8",
+        "TextArray",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Text",
+        "Jsonb",
+        "Jsonb"
       ]
     },
     "nullable": [
@@ -88,8 +102,9 @@
       true,
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "ff7ea6688b81710a642e23400a7e5ad2bc9d0f3e0e9c9cf6673b86c4a25e96bc"
+  "hash": "9eb58bdc30040b6bc79693a2c72750b673d618999059d86b26f6e33a5393c620"
 }
