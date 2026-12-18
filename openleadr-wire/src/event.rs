@@ -6,7 +6,7 @@ use crate::{
     program::ProgramId,
     report::ReportDescriptor,
     target::Target,
-    values_map::{Value, ValueKind},
+    values_map::{Value, ValueKind, ValuesMap},
 };
 use chrono::{DateTime, Utc};
 use iso_currency::Currency;
@@ -55,6 +55,7 @@ pub struct EventRequest {
     #[serde_as(deserialize_as = "DefaultOnNull")]
     pub targets: Vec<Target>,
     /// A list of reportDescriptor objects. Used to request reports from VEN.
+    #[validate(nested)]
     pub report_descriptors: Option<Vec<ReportDescriptor>>,
     /// A list of payloadDescriptor objects.
     pub payload_descriptors: Option<Vec<EventPayloadDescriptor>>,
@@ -63,6 +64,8 @@ pub struct EventRequest {
     /// A list of interval objects.
     #[validate(nested)]
     pub intervals: Option<Vec<EventInterval>>,
+    /// A list of valuesMap objects describing attributes.
+    pub attributes: Option<Vec<ValuesMap>>,
 }
 
 impl EventRequest {
@@ -77,6 +80,7 @@ impl EventRequest {
             payload_descriptors: None,
             interval_period: None,
             intervals: None,
+            attributes: None,
         }
     }
 
@@ -198,7 +202,7 @@ impl From<Priority> for Option<i64> {
 /// contains a price value, an associated descriptor provides necessary context such as units and
 /// currency.
 #[skip_serializing_none]
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct EventPayloadDescriptor {
     /// Represents the nature of values.
@@ -211,6 +215,9 @@ pub struct EventPayloadDescriptor {
     pub currency: Option<Currency>,
     /// Declares the unit of measurement for the x and y terms contained in a payload of type CURVE.
     pub curve_units: Option<CurveUnit>,
+    /// A string used to disambiguate the payload type if the payloadType value is not unique.
+    #[validate(length(min = 1, max = 128))]
+    pub payload_label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, Validate)]
@@ -232,6 +239,7 @@ impl EventPayloadDescriptor {
             units: None,
             currency: None,
             curve_units: None,
+            payload_label: None,
         }
     }
 }
@@ -247,7 +255,7 @@ pub struct EventInterval {
     /// Defines default start and durations of intervals.
     pub interval_period: Option<IntervalPeriod>,
     /// A list of valuesMap objects.
-    #[validate(length(min = 1))]
+    #[validate(length(min = 1), nested)]
     pub payloads: Vec<EventValuesMap>,
 }
 
@@ -418,7 +426,10 @@ fn validate_value_error(value_type: &EventType, value: &Value) -> ValidationErro
 
 #[cfg(test)]
 mod tests {
-    use crate::{Duration, values_map::Value};
+    use crate::{
+        Duration,
+        values_map::{Value, ValueType},
+    };
     use std::borrow::Cow;
 
     use super::*;
@@ -471,6 +482,7 @@ mod tests {
                 payload_descriptors: None,
                 interval_period: None,
                 intervals: None,
+                attributes: None
             }
         );
     }
@@ -478,41 +490,42 @@ mod tests {
     #[test]
     fn example_parses() {
         let example = r#"[{
-                                    "id": "object-999-foo",
-                                    "createdDateTime": "2023-06-15T09:30:00Z",
-                                    "modificationDateTime": "2023-06-15T09:30:00Z",
-                                    "objectType": "EVENT",
-                                    "programID": "object-999",
-                                    "eventName": "price event 11-18-2022",
-                                    "duration": "PT1H",
-                                    "priority": 0,
-                                    "targets": null,
-                                    "reportDescriptors": null,
-                                    "payloadDescriptors": null,
-                                    "intervalPeriod": {
-                                      "start": "2023-06-15T09:30:00Z",
-                                      "duration": "PT1H",
-                                      "randomizeStart": "PT1H"
-                                    },
-                                    "intervals": [
-                                      {
-                                        "id": 0,
-                                        "intervalPeriod": {
-                                          "start": "2023-06-15T09:30:00Z",
-                                          "duration": "PT1H",
-                                          "randomizeStart": "PT1H"
-                                        },
-                                        "payloads": [
-                                          {
-                                            "type": "PRICE",
-                                            "values": [
-                                              0.17
-                                            ]
-                                          }
-                                        ]
-                                      }
-                                    ]
-                                  }]"#;
+            "id": "object-999-foo",
+            "createdDateTime": "2023-06-15T09:30:00Z",
+            "modificationDateTime": "2023-06-15T09:30:00Z",
+            "objectType": "EVENT",
+            "programID": "object-999",
+            "eventName": "price event 11-18-2022",
+            "duration": "PT1H",
+            "priority": 0,
+            "targets": null,
+            "reportDescriptors": null,
+            "payloadDescriptors": null,
+            "intervalPeriod": {
+                "start": "2023-06-15T09:30:00Z",
+                "duration": "PT1H",
+                "randomizeStart": "PT1H"
+            },
+            "intervals": [
+                {
+                "id": 0,
+                "intervalPeriod": {
+                    "start": "2023-06-15T09:30:00Z",
+                    "duration": "PT1H",
+                    "randomizeStart": "PT1H"
+                },
+                "payloads": [
+                    {
+                    "type": "PRICE",
+                    "values": [
+                        0.17
+                    ]
+                    }
+                ]
+                }
+            ],
+            "attributes": [{"type": "FOO", "values": [0, 1, 2, 3]}]
+        }]"#;
 
         let expected = Event {
             id: EventId("object-999-foo".parse().unwrap()),
@@ -543,6 +556,10 @@ mod tests {
                         values: vec![Value::Number(0.17)],
                     }],
                 }]),
+                attributes: Some(vec![ValuesMap {
+                    value_type: ValueType("FOO".to_string()),
+                    values: (0..4).map(Value::Integer).collect(),
+                }]),
             },
         };
 
@@ -562,6 +579,7 @@ mod tests {
             units: None,
             currency: Some(Currency::EUR),
             curve_units: None,
+            payload_label: None,
         };
 
         assert_eq!(
@@ -575,6 +593,7 @@ mod tests {
             units: Some(Unit::Volts),
             currency: Some(Currency::USD),
             curve_units: None,
+            payload_label: None,
         };
 
         let serialized = serde_json::to_string(&source).unwrap();
@@ -591,7 +610,8 @@ mod tests {
         let example = r#"{
             "payloadType":"CURVE",
             "currency": "EUR",
-            "curveUnits": {"yUnits": "LINES OF CODE", "xUnits": "HOUR" }
+            "curveUnits": {"yUnits": "LINES OF CODE", "xUnits": "HOUR" },
+            "payloadLabel": "label"
         }"#;
 
         let expected = EventPayloadDescriptor {
@@ -602,6 +622,7 @@ mod tests {
                 y_units: "LINES OF CODE".to_string(),
                 x_units: "HOUR".to_string(),
             }),
+            payload_label: Some("label".to_string()),
         };
 
         assert_eq!(
@@ -618,6 +639,7 @@ mod tests {
                 y_units: "WHAT".to_string(),
                 x_units: "MINUTE".to_string(),
             }),
+            payload_label: Some("foo".to_string()),
         };
 
         let serialized = serde_json::to_string(&source).unwrap();

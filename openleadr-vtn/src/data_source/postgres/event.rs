@@ -43,6 +43,7 @@ struct PostgresEvent {
     payload_descriptors: Option<serde_json::Value>,
     interval_period: Option<serde_json::Value>,
     intervals: serde_json::Value,
+    attributes: Option<serde_json::Value>,
 }
 
 impl TryFrom<PostgresEvent> for Event {
@@ -86,6 +87,18 @@ impl TryFrom<PostgresEvent> for Event {
                 .map_err(AppError::SerdeJsonInternalServerError)?,
         };
 
+        let attributes = match value.attributes {
+            None => None,
+            Some(t) => serde_json::from_value(t)
+                .inspect_err(|err| {
+                    error!(
+                        ?err,
+                        "Failed to deserialize JSON from DB to `Vec<ValuesMap>`"
+                    )
+                })
+                .map_err(AppError::SerdeJsonInternalServerError)?,
+        };
+
         Ok(Self {
             id: EventId::from_str(&value.id)?,
             created_date_time: value.created_date_time,
@@ -109,6 +122,7 @@ impl TryFrom<PostgresEvent> for Event {
                 interval_period,
                 intervals: serde_json::from_value(value.intervals)
                     .map_err(AppError::SerdeJsonInternalServerError)?,
+                attributes,
             },
         })
     }
@@ -131,8 +145,21 @@ impl Crud for PgEventStorage {
         Ok(sqlx::query_as!(
             PostgresEvent,
             r#"
-            INSERT INTO event (id, created_date_time, modification_date_time, program_id, event_name, priority, targets, report_descriptors, payload_descriptors, interval_period, intervals, duration)
-            VALUES (gen_random_uuid(), now(), now(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
+            INSERT INTO event (
+                id,
+                created_date_time,
+                modification_date_time,
+                program_id,
+                event_name,
+                priority,
+                targets,
+                report_descriptors,
+                payload_descriptors,
+                interval_period,
+                intervals,
+                duration,
+                attributes
+            ) VALUES (gen_random_uuid(), now(), now(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             RETURNING
                 id,
                 created_date_time,
@@ -145,7 +172,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors,
                 interval_period,
                 intervals,
-                duration
+                duration,
+                attributes
             "#,
             new.program_id.as_str(),
             new.event_name,
@@ -156,11 +184,11 @@ impl Crud for PgEventStorage {
             to_json_value(new.interval_period)?,
             serde_json::to_value(&new.intervals).map_err(AppError::SerdeJsonBadRequest)?,
             new.duration.map(|d| d.to_string()),
+            to_json_value(new.attributes)?,
         )
-            .fetch_one(&self.db)
-            .await?
-            .try_into()?
-        )
+        .fetch_one(&self.db)
+        .await?
+        .try_into()?)
     }
 
     /// The `client_id` is set if the request has [`ReadTargets`](Scope::ReadTargets) scope (VEN clients).
@@ -208,7 +236,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors = $7,
                 interval_period = $8,
                 intervals = $9,
-                duration = $10
+                duration = $10,
+                attributes = $11
             WHERE id = $1
             RETURNING
                 id,
@@ -222,7 +251,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors,
                 interval_period,
                 intervals,
-                duration
+                duration,
+                attributes
             "#,
             id.as_str(),
             new.program_id.as_str(),
@@ -233,7 +263,8 @@ impl Crud for PgEventStorage {
             to_json_value(new.payload_descriptors)?,
             to_json_value(new.interval_period)?,
             serde_json::to_value(&new.intervals).map_err(AppError::SerdeJsonBadRequest)?,
-            new.duration.map(|d| d.to_string())
+            new.duration.map(|d| d.to_string()),
+            to_json_value(new.attributes)?
         )
         .fetch_one(&self.db)
         .await?
@@ -263,7 +294,8 @@ impl Crud for PgEventStorage {
                 payload_descriptors,
                 interval_period,
                 intervals,
-                duration
+                duration,
+                attributes
             "#,
             id.as_str()
         )
@@ -305,7 +337,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.attributes
             FROM event e
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- according to the spec, we MUST only test query params
@@ -371,7 +404,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.attributes
             FROM event e
             WHERE e.id = $1
               AND (
@@ -417,7 +451,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.attributes
             FROM event e
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- IF filter targets are empty, do not filter.
@@ -453,7 +488,8 @@ impl PgEventStorage {
                    e.payload_descriptors,
                    e.interval_period,
                    e.intervals,
-                   e.duration
+                   e.duration,
+                   e.attributes
             FROM event e
             WHERE e.id = $1
             "#,
@@ -482,7 +518,7 @@ mod tests {
         event::{EventInterval, EventRequest, EventType, EventValuesMap},
         interval::IntervalPeriod,
         target::Target,
-        values_map::Value,
+        values_map::{Value, ValueType, ValuesMap},
     };
 
     impl Default for QueryParams {
@@ -529,6 +565,16 @@ mod tests {
                         values: vec![Value::Number(0.17)],
                     }],
                 }]),
+                attributes: Some(vec![
+                    ValuesMap {
+                        value_type: ValueType("MAX_POWER_CONSUMPTION".to_string()),
+                        values: vec![Value::Number(11.5)],
+                    },
+                    ValuesMap {
+                        value_type: ValueType("DESCRIPTION".to_string()),
+                        values: vec![Value::String("event-1-description".to_string())],
+                    },
+                ]),
             },
         }
     }
@@ -555,6 +601,10 @@ mod tests {
                         values: vec![Value::String("value".to_string())],
                     }],
                 }]),
+                attributes: Some(vec![ValuesMap {
+                    value_type: ValueType("PRIVATE_FLAG".to_string()),
+                    values: vec![Value::Boolean(true), Value::Boolean(false)],
+                }]),
             },
         }
     }
@@ -569,6 +619,7 @@ mod tests {
                     Target::from_str("target-1").unwrap(),
                     Target::from_str("somewhere-in-the-nowhere").unwrap(),
                 ],
+                attributes: None,
                 ..event_2().content
             },
             ..event_2()
@@ -585,6 +636,10 @@ mod tests {
                     Target::from_str("target-1").unwrap(),
                     Target::from_str("group-1").unwrap(),
                 ],
+                attributes: Some(vec![ValuesMap {
+                    value_type: ValueType("PRIVATE_COUNT".to_string()),
+                    values: (0..3).map(Value::Integer).collect(),
+                }]),
                 ..event_2().content
             },
             ..event_2()
@@ -598,6 +653,7 @@ mod tests {
                 program_id: "program-3".parse().unwrap(),
                 event_name: Some("event-5-name".to_string()),
                 targets: vec![],
+                attributes: None,
                 ..event_2().content
             },
             ..event_2()
