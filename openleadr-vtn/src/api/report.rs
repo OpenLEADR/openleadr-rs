@@ -384,6 +384,72 @@ mod test {
     }
 
     #[sqlx::test(fixtures("programs", "events", "vens"))]
+    async fn write_reports_scope_cannot_delete_report(db: PgPool) {
+        let ven = ApiTest::new(db, "ven-1-client-id", vec![Scope::WriteReports]).await;
+
+        let (status, report) = ven
+            .request::<Report>(
+                http::Method::POST,
+                "/reports",
+                Body::from(
+                    serde_json::to_vec(&ReportRequest {
+                        event_id: "event-1".parse().unwrap(),
+                        client_name: "ven-1-name".to_string(),
+                        ..default()
+                    })
+                    .unwrap(),
+                ),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (status, _) = ven
+            .request::<Problem>(
+                http::Method::DELETE,
+                &format!("/reports/{}", report.id),
+                Body::empty(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(fixtures("programs", "events", "vens"))]
+    async fn ven_client_can_delete_own_report(db: PgPool) {
+        let ven = ApiTest::new(
+            db,
+            "ven-1-client-id",
+            vec![Scope::WriteReports, Scope::DeleteReportsVen],
+        )
+        .await;
+
+        let (status, report) = ven
+            .request::<Report>(
+                http::Method::POST,
+                "/reports",
+                Body::from(
+                    serde_json::to_vec(&ReportRequest {
+                        event_id: "event-1".parse().unwrap(),
+                        client_name: "ven-1-name".to_string(),
+                        ..default()
+                    })
+                    .unwrap(),
+                ),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+
+        let (status, deleted) = ven
+            .request::<Report>(
+                http::Method::DELETE,
+                &format!("/reports/{}", report.id),
+                Body::empty(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(deleted.id, report.id);
+    }
+
+    #[sqlx::test(fixtures("programs", "events", "vens"))]
     async fn report_names_are_not_unique(db: PgPool) {
         let ven1 = ApiTest::new(db.clone(), "ven-1-client-id", vec![Scope::WriteReports]).await;
         let ven2 = ApiTest::new(db, "ven-2-client-id", vec![Scope::WriteReports]).await;
