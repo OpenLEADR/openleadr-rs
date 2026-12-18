@@ -129,6 +129,7 @@ pub enum Scope {
     WritePrograms,
     WriteEvents,
     WriteReports,
+    #[serde(alias = "delete_reports")]
     DeleteReportsVen,
     DeleteReportsBl,
     WriteSubscriptionsBl,
