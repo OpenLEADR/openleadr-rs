@@ -7,9 +7,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use openleadr_wire::{
     ClientId,
+    program::ProgramId,
     subscription::{Subscription, SubscriptionId, SubscriptionRequest},
 };
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use tracing::{error, trace, warn};
 
 impl SubscriptionCrud for PgSubscriptionStorage {}
@@ -264,6 +265,27 @@ impl Crud for PgSubscriptionStorage {
         .await?
         .try_into()?)
     }
+}
+
+/// Deletes all subscriptions on a program, as part of deleting the program in the transaction of `conn`.
+pub(super) async fn delete_subscriptions_by_program_id(
+    conn: &mut PgConnection,
+    program_id: &ProgramId,
+) -> Result<Vec<Subscription>, AppError> {
+    sqlx::query_as!(
+        PostgresSubscription,
+        r#"
+        DELETE FROM subscription s
+                WHERE s.program_id = $1
+                RETURNING s.*
+        "#,
+        program_id.as_str(),
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(TryInto::try_into)
+    .collect()
 }
 
 #[cfg(test)]
