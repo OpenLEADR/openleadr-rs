@@ -199,6 +199,10 @@ pub async fn delete(
 
     notify(AnyObject::Program(deleted_program.program.clone())).await;
 
+    notifier_state
+        .unsubscribe_all(&deleted_program.subscriptions)
+        .await;
+
     Ok(Json(deleted_program.program))
 }
 

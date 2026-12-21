@@ -73,6 +73,13 @@ impl NotifierState {
             mqtt_state,
         })
     }
+
+    pub(super) async fn unsubscribe_all(&self, subscriptions: &[Subscription]) {
+        let mut subs = self.subscriptions.lock().await;
+        for subscription in subscriptions {
+            subs.remove(&subscription.id);
+        }
+    }
 }
 
 pub async fn get_all(
@@ -1404,14 +1411,15 @@ mod test {
 
     /// Subscribes a BL client over a websocket to deletions of `objects`, filtered on
     /// `program_id` if given, then sends `DELETE path`.
-    /// Returns the kind and id of every notification received, in the order they arrived.
+    /// Returns the kind and id of every notification received, in the order they arrived,
+    /// and the server, to inspect the state after the deletion.
     #[cfg(feature = "websockets")]
     async fn deletion_notifications(
         db: PgPool,
         program_id: Option<&str>,
         objects: &[ObjectType],
         path: &str,
-    ) -> Vec<(ObjectType, String)> {
+    ) -> (Vec<(ObjectType, String)>, ApiTest) {
         use futures::StreamExt;
         use tokio_tungstenite::{
             connect_async,
@@ -1483,7 +1491,7 @@ mod test {
         client_socket.close(None).await.ok();
         handle.abort();
 
-        received
+        (received, server)
     }
 
     #[cfg(feature = "websockets")]
@@ -1491,7 +1499,7 @@ mod test {
     async fn program_delete_notifies_cascaded_deletions(db: PgPool) {
         // The program filter also checks that the reports are matched to their program,
         // although their event is already deleted when the notification is sent
-        let received = deletion_notifications(
+        let (received, server) = deletion_notifications(
             db,
             Some("program-1"),
             &[ObjectType::Program, ObjectType::Event, ObjectType::Report],
@@ -1507,12 +1515,19 @@ mod test {
                 (ObjectType::Program, "program-1".to_string()),
             ]
         );
+
+        // The subscription on the deleted program is deleted with it
+        let (status, subscriptions) = server
+            .request::<Vec<Subscription>>(Method::GET, "/subscriptions", Body::empty())
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(subscriptions.is_empty(), "{subscriptions:?}");
     }
 
     #[cfg(feature = "websockets")]
     #[sqlx::test(fixtures("vens", "programs", "events", "reports"))]
     async fn event_delete_notifies_cascaded_deletions(db: PgPool) {
-        let received = deletion_notifications(
+        let (received, _) = deletion_notifications(
             db,
             Some("program-1"),
             &[ObjectType::Event, ObjectType::Report],
@@ -1532,7 +1547,7 @@ mod test {
     #[cfg(feature = "websockets")]
     #[sqlx::test(fixtures("users", "vens", "resources"))]
     async fn ven_delete_notifies_cascaded_deletions(db: PgPool) {
-        let mut received = deletion_notifications(
+        let (mut received, _) = deletion_notifications(
             db,
             None,
             &[ObjectType::Ven, ObjectType::Resource],

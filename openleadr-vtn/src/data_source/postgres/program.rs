@@ -4,7 +4,8 @@ use crate::{
         Crud, DeletedProgram, ProgramCrud,
         postgres::{
             event::delete_events_by_program_id, get_ven_targets, intersection,
-            report::delete_reports_by_program_id, to_json_value,
+            report::delete_reports_by_program_id, subscription::delete_subscriptions_by_program_id,
+            to_json_value,
         },
     },
     error::AppError,
@@ -241,6 +242,7 @@ impl Crud for PgProgramStorage {
 
         let reports = delete_reports_by_program_id(&mut tx, id).await?;
         let events = delete_events_by_program_id(&mut tx, id).await?;
+        let subscriptions = delete_subscriptions_by_program_id(&mut tx, id).await?;
 
         let program = sqlx::query_as!(
             PostgresProgram,
@@ -269,6 +271,7 @@ impl Crud for PgProgramStorage {
             program,
             events,
             reports,
+            subscriptions,
         })
     }
 }
