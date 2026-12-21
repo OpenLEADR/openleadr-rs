@@ -80,8 +80,7 @@ pub struct DeletedProgram {
     pub program: Program,
     pub events: Vec<Event>,
     pub reports: Vec<Report>,
-    // Probably not necessary, since we don't send notifcations about subscriptions
-    // pub subscriptions: Vec<Subscription>,
+    pub subscriptions: Vec<Subscription>,
 }
 #[derive(Clone, Debug)]
 pub struct DeletedEvent {
