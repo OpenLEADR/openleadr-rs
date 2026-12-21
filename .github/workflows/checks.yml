@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and test
+    name: "Build and test (${{ matrix.rust }}, ${{ matrix.target }}, ${{ matrix.os }}, ${{ matrix.features }})"
     runs-on: "${{ matrix.os }}"
     strategy:
       matrix:
