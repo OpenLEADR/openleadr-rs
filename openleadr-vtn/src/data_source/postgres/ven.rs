@@ -828,7 +828,11 @@ mod tests {
                 .await;
             assert!(matches!(ven, Err(AppError::NotFound)));
 
-            assert!(ids_in_table(&db, "ven").await.contains(&"ven-1".to_string()));
+            assert!(
+                ids_in_table(&db, "ven")
+                    .await
+                    .contains(&"ven-1".to_string())
+            );
             assert_eq!(ids_in_table(&db, "resource").await.len(), 5);
         }
     }
