@@ -3,7 +3,7 @@ use openleadr_wire::{
     resource::ResourceId,
     resource_group::{BlResourceGroupRequest, ResourceGroupChild},
     target::Target,
-    ven::BlVenRequest,
+    ven::VenRequest,
 };
 use sqlx::PgPool;
 use std::str::FromStr;
@@ -44,11 +44,11 @@ fn assert_same_children(actual: &[ResourceGroupChild], expected: &[ResourceGroup
 /// Creates a VEN with a single resource as the business logic.
 async fn bl_resource(client: &Client<BusinessLogic>, name: &str) -> ResourceId {
     let ven = client
-        .create_ven(BlVenRequest {
-            client_id: format!("{name}-client-id").parse().unwrap(),
+        .create_ven(VenRequest {
+            client_id: Some(format!("{name}-client-id").parse().unwrap()),
             targets: vec![],
             ven_name: format!("{name}-ven"),
-            attributes: None,
+            attributes: vec![],
         })
         .await
         .unwrap();
