@@ -91,7 +91,6 @@ pub async fn add(
     State(privacy): State<Arc<dyn VenObjectPrivacy>>,
     State(resource_source): State<Arc<dyn ResourceCrud>>,
     State(notifier_state): State<Arc<NotifierState>>,
-    State(object_privacy): State<Arc<dyn VenObjectPrivacy>>,
     User(user): User,
     ValidatedJson(new_resource): ValidatedJson<ResourceRequest>,
 ) -> Result<(StatusCode, Json<Resource>), AppError> {
@@ -102,10 +101,7 @@ pub async fn add(
             resource_name,
             attributes,
         } = new_resource.try_into()?;
-        let Some(ven_id) = object_privacy
-            .ven_id_by_client_id(&user.client_id()?)
-            .await?
-        else {
+        let Some(ven_id) = privacy.ven_id_by_client_id(&user.client_id()?).await? else {
             return Err(AppError::BadRequest(
                 "No VEN object associated with this clientID",
             ));
