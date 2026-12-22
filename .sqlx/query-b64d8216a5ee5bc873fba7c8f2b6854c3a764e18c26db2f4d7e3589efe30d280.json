@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO program (\n                id,\n                created_date_time,\n                modification_date_time,\n                program_name,\n                interval_period,\n                program_descriptions,\n                event_payload_descriptors,\n                report_payload_descriptors,\n                targets,\n                attributes,\n                nested_targets)\n            VALUES (\n                gen_random_uuid (),\n                now(),\n                now(),\n                $1, $2, $3, $4, $5, $6, $7, $8)\n            RETURNING id,\n                created_date_time,\n                modification_date_time,\n                program_name,\n                interval_period,\n                program_descriptions,\n                event_payload_descriptors,\n                report_payload_descriptors,\n                targets AS \"targets:Vec<Target>\",\n                attributes,\n                nested_targets\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "created_date_time",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "modification_date_time",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "program_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "interval_period",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 5,
+        "name": "program_descriptions",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "event_payload_descriptors",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 7,
+        "name": "report_payload_descriptors",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 8,
+        "name": "targets:Vec<Target>",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 9,
+        "name": "attributes",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 10,
+        "name": "nested_targets",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "TextArray",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b64d8216a5ee5bc873fba7c8f2b6854c3a764e18c26db2f4d7e3589efe30d280"
+}
