@@ -131,11 +131,17 @@ Here required indicates that when enabling MQTT, the environment variable is req
 account should have sufficient rights to publish to all topics mentioned above.
 
 MQTT is disabled when none of `MQTT_URL`, `MQTT_USERNAME` and `MQTT_PASSWORD` are set. Setting only
-some of them is a configuration error and the VTN will refuse to start. The docker compose setup
-enables MQTT by default; to run it without MQTT and without starting the broker, use
-```bash
-docker compose -f docker-compose.no-mqtt.yml up -d
-```
+some of them is a configuration error and the VTN will refuse to start.
+
+The docker compose setup contains an MQTT broker (`mqtt`) for running the tests. Its configuration
+gives every client access to everything and uses a fixed signing key, so it is not secure. Therefore,
+`docker compose up` does not start it and the VTN in the docker compose setup runs without MQTT.
+Start the broker explicitly with `docker compose up -d mqtt`.
+
+Note that the `.env` file in the repository root, which the tests use, does configure MQTT. When the
+VTN is started with `cargo run`, it reads this file as well and refuses to start if the broker is
+not running. Either start the broker, or remove `MQTT_URL`, `MQTT_USERNAME` and `MQTT_PASSWORD`
+from your local `.env`.
 
 ### Testing
 

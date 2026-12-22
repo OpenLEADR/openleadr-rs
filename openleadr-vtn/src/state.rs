@@ -232,6 +232,21 @@ fn hmac_from_env() -> Result<Vec<u8>, VarError> {
             // https://datatracker.ietf.org/doc/html/rfc7518#section-3.2
             panic!("OAUTH_BASE64_SECRET must have at least 32 bytes");
         }
+
+        #[cfg(not(feature = "live-db-test"))]
+        {
+            const DEFAULT_OAUTH_SECRET: &[u8; 32] = b"aeufntzoalHQSrs3Ml7wARBfiNehrPAp";
+
+            if secret == DEFAULT_OAUTH_SECRET {
+                let msg = "Default credentials configured in a non-debug build. Aborting as these \
+                provide no security and should NEVER be used in production. To configure a real \
+                credential, change the OAUTH_BASE64_SECRET environment variable. A secret can be \
+                generated with `openssl rand -hex 32`";
+                tracing::error!("{msg}");
+                panic!("{msg}")
+            }
+        }
+
         secret
     })
 }

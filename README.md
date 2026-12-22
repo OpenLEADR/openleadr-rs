@@ -78,9 +78,10 @@ See the [Contributing section](#contributing) if you are interested.
 
 MQTT is supported, but requires additional configuration of an MQTT broker.
 Please see the [vtn documentation](./openleadr-vtn/README.md#MQTT-support) for
-details and security considerations. The MQTT broker included in the the docker
-compose file should only be used for testing purposes and is _not_
-production-ready.
+details and security considerations. The MQTT broker included in the docker
+compose file is only meant for running the tests and is _not_ production-ready.
+Therefore, it is only started when requested explicitly (`docker compose up mqtt`), and the VTN in
+the docker compose setup runs without MQTT.
 MQTT is disabled when the `MQTT_URL`, `MQTT_USERNAME` and `MQTT_PASSWORD`
 environment variables are not set.
 
