@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT p.id,\n                   p.created_date_time,\n                   p.modification_date_time,\n                   p.program_name,\n                   p.interval_period,\n                   p.program_descriptions,\n                   p.payload_descriptors,\n                   p.targets AS \"targets:Vec<Target>\",\n                   p.attributes,\n                   p.nested_targets\n            FROM program p\n            WHERE p.id = $1\n            ",
+  "query": "\n            DELETE FROM program p\n                   WHERE id = $1\n            RETURNING p.id,\n                   p.created_date_time,\n                   p.modification_date_time,\n                   p.program_name,\n                   p.interval_period,\n                   p.program_descriptions,\n                   p.event_payload_descriptors,\n                   p.report_payload_descriptors,\n                   p.targets as  \"targets:Vec<Target>\",\n                   p.attributes,\n                   p.nested_targets\n            ",
   "describe": {
     "columns": [
       {
@@ -35,21 +35,26 @@
       },
       {
         "ordinal": 6,
-        "name": "payload_descriptors",
+        "name": "event_payload_descriptors",
         "type_info": "Jsonb"
       },
       {
         "ordinal": 7,
+        "name": "report_payload_descriptors",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 8,
         "name": "targets:Vec<Target>",
         "type_info": "TextArray"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "attributes",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "nested_targets",
         "type_info": "Jsonb"
       }
@@ -67,10 +72,11 @@
       true,
       true,
       true,
+      true,
       false,
       true,
       true
     ]
   },
-  "hash": "360f56534733913a62a3ccb300324dbdf2854ab7e9b9e61e43a4ea3ad15597f9"
+  "hash": "17a453ab9d6b7717ee8295b1bf331b6e6169c6e19adeaee0f26f5c90fe248544"
 }
