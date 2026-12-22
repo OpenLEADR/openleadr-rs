@@ -804,12 +804,12 @@ mod tests {
                 deleted.resources.iter().map(|r| r.id.as_str()).collect();
             resource_ids.sort();
             assert_eq!(resource_ids, ["resource-1", "resource-3"]);
-            assert!(
-                deleted
-                    .resources
-                    .iter()
-                    .all(|r| r.client_id.as_str() == "ven-1-client-id")
-            );
+            assert!(deleted.resources.iter().all(|r| {
+                r.content
+                    .client_id
+                    .as_ref()
+                    .is_some_and(|id| id.as_str() == "ven-1-client-id")
+            }));
 
             // The resources of other VENs are kept
             assert_eq!(
