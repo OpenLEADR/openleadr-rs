@@ -117,7 +117,7 @@ async fn local_vtn_test_client<K: ClientKind>(db: PgPool, auth_role: AuthRole) -
     let cred = default_credentials(auth_role);
     let storage = PostgresStorage::new(db).unwrap();
 
-    let router = AppState::new(storage, &VtnConfig::from_env())
+    let router = AppState::new(storage, &VtnConfig::from_env_with_test_defaults())
         .await
         .into_router();
     TestContext {
@@ -132,7 +132,7 @@ pub async fn setup_mock_client<K: ClientKind>(db: PgPool) -> Client<K> {
 
     let storage = PostgresStorage::new(db).unwrap();
 
-    let app_state = AppState::new(storage, &VtnConfig::from_env()).await;
+    let app_state = AppState::new(storage, &VtnConfig::from_env_with_test_defaults()).await;
 
     MockClientRef::new(app_state.into_router()).into_client(Some(client_credentials))
 }
@@ -175,6 +175,6 @@ pub async fn setup_program_client<K: ClientKind>(
 pub async fn setup_client_with_role<K: ClientKind>(db: PgPool, role: AuthRole) -> Client<K> {
     let cred = default_credentials(role);
     let storage = PostgresStorage::new(db).unwrap();
-    let app_state = AppState::new(storage, &VtnConfig::from_env()).await;
+    let app_state = AppState::new(storage, &VtnConfig::from_env_with_test_defaults()).await;
     MockClientRef::new(app_state.into_router()).into_client(Some(cred))
 }

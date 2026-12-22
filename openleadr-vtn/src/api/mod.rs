@@ -132,7 +132,7 @@ pub mod test {
     impl ApiTest {
         pub(crate) async fn new(db: PgPool, client_id: impl Display, scope: Vec<Scope>) -> Self {
             let store = PostgresStorage::new(db).unwrap();
-            let mut vtn_config = VtnConfig::from_env();
+            let mut vtn_config = VtnConfig::from_env_with_test_defaults();
             vtn_config.mqtt_topic_prefix = uuid::Uuid::new_v4().to_string() + "/";
             vtn_config.mqtt_ingest_reports = true;
             let app_state = AppState::new(store, &vtn_config).await;
@@ -246,7 +246,7 @@ pub mod test {
 
     pub(crate) async fn state(db: PgPool) -> AppState {
         let store = PostgresStorage::new(db).unwrap();
-        AppState::new(store, &VtnConfig::from_env()).await
+        AppState::new(store, &VtnConfig::from_env_with_test_defaults()).await
     }
 
     #[sqlx::test]

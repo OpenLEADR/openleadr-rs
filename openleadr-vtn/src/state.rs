@@ -54,6 +54,10 @@ use std::{
 use tower_http::trace::TraceLayer;
 use tracing::{debug, info, warn};
 
+/// Publicly known secret for the tests. Matches the key in `advanced.config` of the test MQTT broker.
+/// Only accepted in tests and when built with the `live-db-test` feature.
+const DEFAULT_OAUTH_SECRET: &[u8; 32] = b"aeufntzoalHQSrs3Ml7wARBfiNehrPAp";
+
 pub(crate) struct MqttConfig {
     pub(crate) url: String,
     /// URL advertised to clients in `GET /notifiers`. Defaults to `url`.
@@ -233,12 +237,10 @@ fn hmac_from_env() -> Result<Vec<u8>, VarError> {
             panic!("OAUTH_BASE64_SECRET must have at least 32 bytes");
         }
 
-        #[cfg(not(feature = "live-db-test"))]
+        #[cfg(not(any(test, feature = "live-db-test")))]
         {
-            const DEFAULT_OAUTH_SECRET: &[u8; 32] = b"aeufntzoalHQSrs3Ml7wARBfiNehrPAp";
-
             if secret == DEFAULT_OAUTH_SECRET {
-                let msg = "Default credentials configured in a non-debug build. Aborting as these \
+                let msg = "Running with test credentials configured. Aborting as these \
                 provide no security and should NEVER be used in production. To configure a real \
                 credential, change the OAUTH_BASE64_SECRET environment variable. A secret can be \
                 generated with `openssl rand -hex 32`";
@@ -300,9 +302,18 @@ fn internal_oauth_from_env(key_type: Option<OAuthKeyType>) -> JwtManager {
     }
 
     let secret = hmac_from_env().unwrap_or_else(|_| {
-        tracing::warn!("Generating random secret as OAUTH_BASE64_SECRET env var was not found");
-        let secret: [u8; 32] = rand::random();
-        secret.to_vec()
+        // The tests need the secret of the test MQTT broker, without configuring it in `.env`
+        if cfg!(any(test, feature = "live-db-test")) {
+            warn!(
+                "Using the publicly known test secret as OAUTH_BASE64_SECRET env var was not found. \
+                This provides no security and should NEVER be used in production."
+            );
+            DEFAULT_OAUTH_SECRET.to_vec()
+        } else {
+            warn!("Generating random secret as OAUTH_BASE64_SECRET env var was not found");
+            let secret: [u8; 32] = rand::random();
+            secret.to_vec()
+        }
     });
 
     let key_type: OAuthKeyType = key_type.unwrap_or(OAuthKeyType::Hmac);

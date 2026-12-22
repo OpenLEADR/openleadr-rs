@@ -80,10 +80,8 @@ MQTT is supported, but requires additional configuration of an MQTT broker.
 Please see the [vtn documentation](./openleadr-vtn/README.md#MQTT-support) for
 details and security considerations. The MQTT broker included in the docker
 compose file is only meant for running the tests and is _not_ production-ready.
-Therefore, it is only started when requested explicitly (`docker compose up mqtt`), and the VTN in
-the docker compose setup runs without MQTT.
-MQTT is disabled when the `MQTT_URL`, `MQTT_USERNAME` and `MQTT_PASSWORD`
-environment variables are not set.
+The VTN in the docker compose setup runs without MQTT by default, as is disabled when the
+`MQTT_URL`, `MQTT_USERNAME` and `MQTT_PASSWORD` environment variables are not set.
 
 The VTN implements its own OAuth provider, which is mainly relevant for testing and prototyping.
 Besides that, the VTN can also be configured to use a third-party OAuth provider,
@@ -122,7 +120,7 @@ These tests are executed in GitHub Actions on every pull request.
 To execute them locally, run:
 
 ```bash
-docker compose up -d db mqtt     # start up a Postgres DB and MQTT broker in the background
+docker compose up -d db insecure-mqtt     # start up a Postgres DB and MQTT broker in the background
 cargo sqlx migrate run # apply the DB scheme
 # load default credentials for integration testing of the client library
 psql -U openadr -W openadr -h localhost openadr < fixtures/users.sql

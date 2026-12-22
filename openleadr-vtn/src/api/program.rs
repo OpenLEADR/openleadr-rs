@@ -269,7 +269,10 @@ mod test {
             programs.push(p);
         }
 
-        (AppState::new(store, &VtnConfig::from_env()).await, programs)
+        (
+            AppState::new(store, &VtnConfig::from_env_with_test_defaults()).await,
+            programs,
+        )
     }
 
     async fn help_get(app: &mut Router, token: &str, id: &str) -> Response<Body> {
