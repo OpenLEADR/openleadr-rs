@@ -245,7 +245,7 @@ impl Crud for PgVenStorage {
             SET modification_date_time = now(),
                 ven_name = $2,
                 attributes = $3,
-                targets = $4
+                targets = CASE WHEN $5::text IS NULL THEN $4 ELSE targets END
             WHERE id = $1
             RETURNING
                 id,
@@ -260,6 +260,7 @@ impl Crud for PgVenStorage {
             new.ven_name,
             to_json_value(Some(new.attributes))?,
             new.targets as _,
+            client_id as _,
         )
         .fetch_one(&mut *tx)
         .await?
@@ -278,9 +279,10 @@ impl Crud for PgVenStorage {
     ) -> Result<Self::DeleteType, Self::Error> {
         let mut tx = self.db.begin().await?;
 
+        // Lock the VEN, so a resource cannot be added to it while its resources are deleted
         let owner = sqlx::query!(
             r#"
-            SELECT client_id FROM ven WHERE id = $1
+            SELECT client_id FROM ven WHERE id = $1 FOR UPDATE
             "#,
             id.as_str()
         )
