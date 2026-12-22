@@ -209,7 +209,7 @@ pub struct NotifiersResponse {
     /// Whether the VTN delivers notifications to subscription callback URLs
     pub webhook: bool,
     pub mqtt: Option<MqttNotifierBindingObject>,
-    /// Extension: websocket notifications from openleadr-vtn
+    /// Whether the VTN delivers notifications to subscriptions via websockets
     #[serde(default)]
     pub websocket: bool,
     /// Extension: MQTT binding for pushing objects to the VTN
@@ -232,13 +232,12 @@ pub struct MqttNotifierBindingObject {
 
 /// MQTT broker authentication details
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "UPPERCASE", rename_all_fields = "camelCase")]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE", rename_all_fields = "camelCase")]
 #[serde(tag = "method")]
 pub enum MqttNotifierAuthentication {
     /// Specifies anonymous authentication
     Anonymous,
     /// Specifies OAuth2 bearer token authentication
-    #[serde(rename = "OAUTH2_BEARER_TOKEN", alias = "OAUTH2BEARERTOKEN")]
     Oauth2BearerToken {
         /// Either the distinguished string "{clientID}", or any other literal string
         username: String,
@@ -421,13 +420,6 @@ mod tests {
         assert_eq!(serde_json::to_string(&oauth2).unwrap(), json);
         assert_eq!(
             serde_json::from_str::<MqttNotifierAuthentication>(json).unwrap(),
-            oauth2
-        );
-        assert_eq!(
-            serde_json::from_str::<MqttNotifierAuthentication>(
-                r#"{"method":"OAUTH2BEARERTOKEN","username":"{clientID}"}"#
-            )
-            .unwrap(),
             oauth2
         );
 
