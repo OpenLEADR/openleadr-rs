@@ -15,7 +15,7 @@ use crate::{
 
 /// Server provided representation of subscription
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", tag = "objectType", rename = "SUBSCRIPTION")]
 pub struct Subscription {
     /// URL safe VTN assigned object ID.
     pub id: SubscriptionId,
@@ -25,6 +25,7 @@ pub struct Subscription {
     /// datetime in ISO 8601 format
     #[serde(with = "crate::serde_rfc3339")]
     pub modification_date_time: DateTime<Utc>,
+    #[serde(rename = "clientID")]
     pub client_id: ClientId,
     #[serde(flatten)]
     #[validate(nested)]

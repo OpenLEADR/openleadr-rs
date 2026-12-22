@@ -9,7 +9,7 @@ use crate::{ClientId, Identifier, IdentifierError, target::Target, values_map::V
 /// Ven represents a client with the ven role.
 #[skip_serializing_none]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", tag = "objectType", rename = "VEN")]
 pub struct Ven {
     /// URL safe VTN assigned object ID.
     pub id: VenId,
