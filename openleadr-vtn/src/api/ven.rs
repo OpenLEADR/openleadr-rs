@@ -130,13 +130,11 @@ pub async fn edit(
             ven_name,
             attributes,
         } = update.try_into()?;
-        let org_ven = ven_source.retrieve(&id, &Some(user.client_id()?)).await?;
-
         let update = VenRequest {
             ven_name,
-            client_id: org_ven.content.client_id,
-            // Keep the targets the BL assigned
-            targets: org_ven.content.targets,
+            // The storage keeps the clientID, and for a VEN client also the targets the BL assigned
+            client_id: None,
+            targets: vec![],
             attributes,
         };
         ven_source
@@ -177,7 +175,9 @@ pub async fn delete(
     } else if user.has_scope(Scope::WriteVensVen) {
         ven_source.delete(&id, &Some(user.client_id()?)).await?
     } else {
-        return Err(AppError::Forbidden("Missing 'write_vens_bl' scope"));
+        return Err(AppError::Forbidden(
+            "Missing 'write_vens_bl' or 'write_vens_ven' scope",
+        ));
     };
 
     info!(
