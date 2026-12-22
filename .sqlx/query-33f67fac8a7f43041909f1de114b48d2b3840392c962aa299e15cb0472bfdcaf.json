@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT p.id,\n                   p.created_date_time,\n                   p.modification_date_time,\n                   p.program_name,\n                   p.interval_period,\n                   p.program_descriptions,\n                   p.event_payload_descriptors,\n                   p.report_payload_descriptors,\n                   p.targets AS \"targets:Vec<Target>\",\n                   p.attributes,\n                   p.nested_targets\n            FROM program p\n            WHERE p.id = $1\n              AND (\n              -- IF the ven targets have at least one target in common with the program\n                p.targets && $2\n                    -- or IF one of the (non-empty) nested target lists is a subset of the ven targets\n                    OR EXISTS (\n                        SELECT 1\n                        FROM jsonb_array_elements(p.nested_targets) AS g(target_list)\n                        WHERE jsonb_array_length(g.target_list) > 0\n                          AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $2\n                    )\n                    -- or IF both the event targets and nested targets are empty\n                    OR (\n                        array_length(p.targets, 1) IS NULL\n                        AND COALESCE(jsonb_array_length(p.nested_targets), 0) = 0\n                    )\n                  )\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "created_date_time",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "modification_date_time",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "program_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "interval_period",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 5,
+        "name": "program_descriptions",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "event_payload_descriptors",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 7,
+        "name": "report_payload_descriptors",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 8,
+        "name": "targets:Vec<Target>",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 9,
+        "name": "attributes",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 10,
+        "name": "nested_targets",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "33f67fac8a7f43041909f1de114b48d2b3840392c962aa299e15cb0472bfdcaf"
+}

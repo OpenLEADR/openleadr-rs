@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            INSERT INTO program (\n                id,\n                created_date_time,\n                modification_date_time,\n                program_name,\n                interval_period,\n                program_descriptions,\n                payload_descriptors,\n                targets,\n                attributes,\n                nested_targets)\n            VALUES (\n                gen_random_uuid (),\n                now(),\n                now(),\n                $1, $2, $3, $4, $5, $6, $7)\n            RETURNING id,\n                created_date_time,\n                modification_date_time,\n                program_name,\n                interval_period,\n                program_descriptions,\n                payload_descriptors,\n                targets AS \"targets:Vec<Target>\",\n                attributes,\n                nested_targets\n            ",
+  "query": "\n            UPDATE program p\n            SET modification_date_time = now(),\n                program_name = $2,\n                interval_period = $3,\n                program_descriptions = $4,\n                event_payload_descriptors = $5,\n                report_payload_descriptors = $6,\n                targets = $7,\n                attributes = $8,\n                nested_targets = $9\n            WHERE id = $1\n            RETURNING p.id,\n                   p.created_date_time,\n                   p.modification_date_time,\n                   p.program_name,\n                   p.interval_period,\n                   p.program_descriptions,\n                   p.event_payload_descriptors,\n                   p.report_payload_descriptors,\n                   p.targets as \"targets:Vec<Target>\",\n                   p.attributes,\n                   p.nested_targets\n            ",
   "describe": {
     "columns": [
       {
@@ -35,21 +35,26 @@
       },
       {
         "ordinal": 6,
-        "name": "payload_descriptors",
+        "name": "event_payload_descriptors",
         "type_info": "Jsonb"
       },
       {
         "ordinal": 7,
+        "name": "report_payload_descriptors",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 8,
         "name": "targets:Vec<Target>",
         "type_info": "TextArray"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "attributes",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "nested_targets",
         "type_info": "Jsonb"
       }
@@ -57,6 +62,8 @@
     "parameters": {
       "Left": [
         "Text",
+        "Text",
+        "Jsonb",
         "Jsonb",
         "Jsonb",
         "Jsonb",
@@ -73,10 +80,11 @@
       true,
       true,
       true,
+      true,
       false,
       true,
       true
     ]
   },
-  "hash": "5b88bb8a2df4290b5c36f587a1defd9621a61fdf3799172382b83e2bb3815a62"
+  "hash": "1e36450beecb83a9eec5d45c3cbd19e01982e13d95348f74ad4b4ce26f7c82df"
 }

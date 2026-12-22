@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            UPDATE program p\n            SET modification_date_time = now(),\n                program_name = $2,\n                interval_period = $3,\n                program_descriptions = $4,\n                payload_descriptors = $5,\n                targets = $6,\n                attributes = $7,\n                nested_targets = $8\n            WHERE id = $1\n            RETURNING p.id,\n                   p.created_date_time,\n                   p.modification_date_time,\n                   p.program_name,\n                   p.interval_period,\n                   p.program_descriptions,\n                   p.payload_descriptors,\n                   p.targets as \"targets:Vec<Target>\",\n                   p.attributes,\n                   p.nested_targets\n            ",
+  "query": "\n            SELECT p.id,\n                   p.created_date_time,\n                   p.modification_date_time,\n                   p.program_name,\n                   p.interval_period,\n                   p.program_descriptions,\n                   p.event_payload_descriptors,\n                   p.report_payload_descriptors,\n                   p.targets AS \"targets:Vec<Target>\",\n                   p.attributes,\n                   p.nested_targets\n            FROM program p\n            WHERE p.id = $1\n            ",
   "describe": {
     "columns": [
       {
@@ -35,35 +35,33 @@
       },
       {
         "ordinal": 6,
-        "name": "payload_descriptors",
+        "name": "event_payload_descriptors",
         "type_info": "Jsonb"
       },
       {
         "ordinal": 7,
+        "name": "report_payload_descriptors",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 8,
         "name": "targets:Vec<Target>",
         "type_info": "TextArray"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "attributes",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "nested_targets",
         "type_info": "Jsonb"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
-        "Jsonb",
-        "Jsonb",
-        "Jsonb",
-        "TextArray",
-        "Jsonb",
-        "Jsonb"
+        "Text"
       ]
     },
     "nullable": [
@@ -74,10 +72,11 @@
       true,
       true,
       true,
+      true,
       false,
       true,
       true
     ]
   },
-  "hash": "17ab9f27f7fc1eaa46cd5bbc7e386e25697472d588c664e1d935e1dec84ba619"
+  "hash": "f44b31b9420955e35a879affc0119b4b0907f86d6e13445ac65fbc1f6387b74f"
 }
