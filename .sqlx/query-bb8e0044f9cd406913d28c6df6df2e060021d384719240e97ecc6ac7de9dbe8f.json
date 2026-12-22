@@ -45,13 +45,15 @@
                       "read_ven_objects",
                       "write_programs",
                       "write_events",
-                      "write_reports_bl",
-                      "write_reports_ven",
+                      "write_reports",
+                      "delete_reports_bl",
+                      "delete_reports_ven",
                       "write_subscriptions_bl",
                       "write_subscriptions_ven",
                       "write_vens_bl",
                       "write_vens_ven",
-                      "write_users"
+                      "write_users",
+                      "delete_reports"
                     ]
                   }
                 }
