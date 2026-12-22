@@ -92,13 +92,15 @@ impl Crud for PgResourceStorage {
             return Err(AppError::BadRequest("A resource requires a venID"));
         };
 
+        let mut tx = self.db.begin().await?;
+
         let ven_client_id = sqlx::query_scalar!(
             r#"
-            SELECT client_id FROM ven WHERE id = $1
+            SELECT client_id FROM ven WHERE id = $1 FOR KEY SHARE
             "#,
             ven_id.as_str()
         )
-        .fetch_optional(&self.db)
+        .fetch_optional(&mut *tx)
         .await?;
 
         let Some(ven_client_id) = ven_client_id else {
@@ -147,9 +149,11 @@ impl Crud for PgResourceStorage {
             to_json_value(Some(new.attributes))?,
             new.targets as _,
         )
-        .fetch_one(&self.db)
+        .fetch_one(&mut *tx)
         .await?
         .try_into()?;
+
+        tx.commit().await?;
 
         Ok(resource)
     }
@@ -267,6 +271,8 @@ impl Crud for PgResourceStorage {
             return Err(Self::Error::BadRequest(CLIENT_ID_MISMATCH));
         }
 
+        // A VEN client cannot change the targets: in the same statement, so that targets a BL
+        // changes concurrently are not overwritten
         let resource: Resource = sqlx::query_as!(
             PostgresResource,
             r#"
@@ -274,7 +280,7 @@ impl Crud for PgResourceStorage {
             SET modification_date_time = now(),
                 resource_name = $2,
                 attributes = $3,
-                targets = $4
+                targets = CASE WHEN $5::text IS NULL THEN $4 ELSE r.targets END
             FROM ven v
             WHERE r.ven_id = v.id
               AND r.id = $1

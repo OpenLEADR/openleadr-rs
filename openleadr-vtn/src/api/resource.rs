@@ -81,10 +81,6 @@ pub async fn get(
     Ok(Json(resource))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Handler which uses many aspects of the state"
-)]
 pub async fn add(
     State(ven_source): State<Arc<dyn VenCrud>>,
     State(event_source): State<Arc<dyn EventCrud>>,
@@ -166,17 +162,13 @@ pub async fn edit(
             attributes,
         } = update.try_into()?;
 
-        // Only finds resources of the VEN object that belongs to this client
-        let orig_resource = resource_source
-            .retrieve(&id, &Some(user.client_id()?))
-            .await?;
-
         let new_resource = ResourceRequest {
             resource_name,
-            // Keep the targets the BL assigned
-            targets: orig_resource.content.targets,
-            ven_id: orig_resource.content.ven_id,
-            client_id: orig_resource.content.client_id,
+            // The storage keeps the venID and clientID, and for a VEN client also the targets
+            // the BL assigned
+            targets: vec![],
+            ven_id: None,
+            client_id: None,
             attributes,
         };
         resource_source
@@ -226,7 +218,7 @@ pub async fn delete(
             .await?
     } else {
         return Err(AppError::Forbidden(
-            "Missing 'write_vens_bl' or 'write_vens_vens' scope",
+            "Missing 'write_vens_bl' or 'write_vens_ven' scope",
         ));
     };
 
