@@ -43,8 +43,12 @@ pub struct IntervalPeriod {
     // FIXME field not required, though, it's unclear how to interpret it if it's missing
     pub start: DateTime<Utc>,
     /// The duration of an interval or set of intervals.
+    ///
+    /// An absent duration on an interval inherits the duration of the event's interval period.
     pub duration: Option<Duration>,
     /// Indicates a randomization time that may be applied to start.
+    ///
+    /// An absent `randomizeStart` means no randomization.
     pub randomize_start: Option<Duration>,
 }
 
@@ -73,6 +77,12 @@ mod tests {
         let start_now = r#"{"start": "0001-01-01T00:00:00Z"}"#;
         let interval: IntervalPeriod = serde_json::from_str(start_now).unwrap();
         assert_eq!(interval.start.to_rfc3339(), "0001-01-01T00:00:00+00:00");
+        assert!(interval.duration.is_none());
+        assert!(interval.randomize_start.is_none());
+
+        let explicit_nulls =
+            r#"{"start": "2021-01-01T00:00:00Z", "duration": null, "randomizeStart": null}"#;
+        let interval: IntervalPeriod = serde_json::from_str(explicit_nulls).unwrap();
         assert!(interval.duration.is_none());
         assert!(interval.randomize_start.is_none());
 
