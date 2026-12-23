@@ -48,6 +48,7 @@ pub struct EventRequest {
     #[validate(length(min = 1, max = 128))]
     pub event_name: Option<String>,
     /// Optional duration of event. May be used to loop intervals. See User Guide.
+    #[serde(default)]
     pub duration: Option<Duration>,
     /// Relative priority of event. A lower number is a higher priority.
     pub priority: Priority,
