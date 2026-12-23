@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        DELETE\n        FROM event\n        WHERE program_id = $1\n        RETURNING\n            id,\n            created_date_time,\n            modification_date_time,\n            program_id,\n            event_name,\n            priority,\n            targets as \"targets:Vec<Target>\",\n            report_descriptors,\n            payload_descriptors,\n            interval_period,\n            intervals,\n            duration\n        ",
+  "query": "\n            UPDATE event\n            SET modification_date_time = now(),\n                program_id = $2,\n                event_name = $3,\n                priority = $4,\n                targets = $5,\n                report_descriptors = $6,\n                payload_descriptors = $7,\n                interval_period = $8,\n                intervals = $9,\n                duration = $10,\n                nested_targets = $11\n            WHERE id = $1\n            RETURNING\n                id,\n                created_date_time,\n                modification_date_time,\n                program_id,\n                event_name,\n                priority,\n                targets as \"targets:Vec<Target>\",\n                report_descriptors,\n                payload_descriptors,\n                interval_period,\n                intervals,\n                duration,\n                nested_targets\n            ",
   "describe": {
     "columns": [
       {
@@ -62,11 +62,26 @@
         "ordinal": 11,
         "name": "duration",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "nested_targets",
+        "type_info": "Jsonb"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "TextArray",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Text",
+        "Jsonb"
       ]
     },
     "nullable": [
@@ -81,8 +96,9 @@
       true,
       true,
       false,
+      true,
       true
     ]
   },
-  "hash": "035d95cd85d8ac0a3c2263d2487073354393dc540d3c7f19651793540e6b631e"
+  "hash": "131f3b6225fcdc8a63b9d07d04424c6bb7cb5a7e2f0e62108fdc60940d82378d"
 }

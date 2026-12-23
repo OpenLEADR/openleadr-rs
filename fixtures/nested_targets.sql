@@ -1,16 +1,8 @@
--- Self-contained fixture for testing nested targets: visibility and target hiding for VEN clients.
--- Does not depend on (and does not conflict with) the other fixtures.
---
 -- Effective VEN targets (VEN targets + targets of its resources):
 --   ven-nested-1:  group-1, region-1
 --   ven-nested-2:  group-1, region-2
 --   ven-nested-3:  group-2, region-2   (region-2 via resource-nested-1)
 --   ven-nested-4:  group-1
---
--- A nested target list matches a VEN if the VEN has ALL targets in that list.
--- An object is visible to a VEN if any of its targets matches, if any nested target list matches,
--- or if it has neither targets nor nested targets.
-
 INSERT INTO ven (id,
                  created_date_time,
                  modification_date_time,
