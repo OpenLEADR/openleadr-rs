@@ -88,18 +88,26 @@ impl Timeline {
 
             if let Some(event_intervals) = &event.intervals {
                 for event_interval in event_intervals {
-                    // use the event interval period when the interval doesn't specify one
+                    // use the event interval period when the interval doesn't specify one.
+                    // An absent interval duration inherits the duration of the event interval
+                    // period, while an absent `randomize_start` means no randomization.
                     let (start, duration, randomize_start) =
                         match event_interval.interval_period.as_ref() {
                             Some(IntervalPeriod {
                                 start,
                                 duration,
                                 randomize_start,
-                            }) => (start, duration, randomize_start),
+                            }) => (
+                                start,
+                                duration
+                                    .as_ref()
+                                    .or(default_period.and_then(|p| p.duration.as_ref())),
+                                randomize_start.as_ref(),
+                            ),
                             None => (
                                 &current_start?,
-                                &default_period?.duration,
-                                &default_period?.randomize_start,
+                                default_period?.duration.as_ref(),
+                                default_period?.randomize_start.as_ref(),
                             ),
                         };
 
@@ -112,16 +120,20 @@ impl Timeline {
 
                     let interval = InternalInterval {
                         id: id as u32,
-                        randomize_start: randomize_start
-                            .as_ref()
-                            .map(|d| d.to_chrono_at_datetime(*start)),
+                        randomize_start: randomize_start.map(|d| d.to_chrono_at_datetime(*start)),
                         value_map: event_interval.payloads.clone(),
                         priority: event.priority,
                     };
 
                     for (existing_range, existing) in data.data.overlapping(&range) {
                         if existing.priority == event.priority {
-                            warn!(?existing_range, ?existing, new_range = ?range, new = ?interval, "Overlapping ranges with equal priority");
+                            warn!(
+                                ?existing_range,
+                                ?existing,
+                                new_range = ?range,
+                                new = ?interval,
+                                "Overlapping ranges with equal priority"
+                            );
                         }
                     }
 
@@ -446,6 +458,67 @@ mod test {
             interval.1.value_map[0].value_type,
             openleadr_wire::event::EventType::Simple
         );
+    }
+
+    #[test]
+    fn absent_interval_duration_inherits_from_event() {
+        let program = test_program("p");
+
+        let start = DateTime::UNIX_EPOCH + Duration::hours(10);
+        let mut event = EventRequest::new(program.id.clone()).with_intervals(vec![EventInterval {
+            id: 0,
+            interval_period: Some(IntervalPeriod {
+                start,
+                duration: None,
+                randomize_start: None,
+            }),
+            payloads: vec![EventValuesMap {
+                value_type: openleadr_wire::event::EventType::Price,
+                values: vec![Value::Number(1.23)],
+            }],
+        }]);
+
+        event.interval_period = Some(IntervalPeriod {
+            start: DateTime::UNIX_EPOCH,
+            duration: Some(openleadr_wire::Duration::hours(5.)),
+            randomize_start: Some(openleadr_wire::Duration::hours(1.)),
+        });
+
+        let timeline = Timeline::from_events(&program, vec![&event]).unwrap();
+
+        let (range, interval) = timeline.at_datetime(&(start + Duration::hours(2))).unwrap();
+        assert_eq!(
+            *range,
+            start..start + Duration::hours(5),
+            "an absent interval duration MUST inherit the event interval period duration"
+        );
+        assert_eq!(
+            interval.randomize_start, None,
+            "an absent `randomize_start` MUST mean no randomization"
+        );
+    }
+
+    #[test]
+    fn absent_durations_do_not_truncate() {
+        let program = test_program("p");
+
+        let mut event =
+            EventRequest::new(program.id.clone()).with_intervals(vec![EventInterval::new(
+                0,
+                vec![EventValuesMap {
+                    value_type: openleadr_wire::event::EventType::Price,
+                    values: vec![Value::Number(1.23)],
+                }],
+            )]);
+        event.duration = None;
+        event.interval_period = Some(IntervalPeriod::new(DateTime::UNIX_EPOCH));
+
+        let timeline = Timeline::from_events(&program, vec![&event]).unwrap();
+
+        let (range, _) = timeline
+            .at_datetime(&(DateTime::UNIX_EPOCH + Duration::days(365 * 100)))
+            .unwrap();
+        assert_eq!(*range, DateTime::UNIX_EPOCH..DateTime::<Utc>::MAX_UTC);
     }
 
     #[test]
