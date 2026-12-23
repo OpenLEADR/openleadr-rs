@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            UPDATE program p\n            SET modification_date_time = now(),\n                program_name = $2,\n                interval_period = $3,\n                program_descriptions = $4,\n                payload_descriptors = $5,\n                targets = $6,\n                attributes = $7\n            WHERE id = $1\n            RETURNING p.id,\n                   p.created_date_time,\n                   p.modification_date_time,\n                   p.program_name,\n                   p.interval_period,\n                   p.program_descriptions,\n                   p.payload_descriptors,\n                   p.targets as \"targets:Vec<Target>\",\n                   p.attributes\n            ",
+  "query": "\n            SELECT p.id,\n                   p.created_date_time,\n                   p.modification_date_time,\n                   p.program_name,\n                   p.interval_period,\n                   p.program_descriptions,\n                   p.payload_descriptors,\n                   p.targets AS \"targets:Vec<Target>\",\n                   p.attributes,\n                   p.nested_targets\n            FROM program p\n            WHERE p.id = $1\n            ",
   "describe": {
     "columns": [
       {
@@ -47,17 +47,16 @@
         "ordinal": 8,
         "name": "attributes",
         "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 9,
+        "name": "nested_targets",
+        "type_info": "Jsonb"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
-        "Jsonb",
-        "Jsonb",
-        "Jsonb",
-        "TextArray",
-        "Jsonb"
+        "Text"
       ]
     },
     "nullable": [
@@ -69,8 +68,9 @@
       true,
       true,
       false,
+      true,
       true
     ]
   },
-  "hash": "2a3a35a8d5a3f985b7f14e3d8d60f7f36aab167b89d9aed42fc9665ddf8a5c66"
+  "hash": "360f56534733913a62a3ccb300324dbdf2854ab7e9b9e61e43a4ea3ad15597f9"
 }

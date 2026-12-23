@@ -126,7 +126,7 @@ impl TryFrom<PostgresEvent> for Event {
                 interval_period,
                 intervals: serde_json::from_value(value.intervals)
                     .map_err(AppError::SerdeJsonInternalServerError)?,
-                nested_targets: nested_targets,
+                nested_targets,
             },
         })
     }
@@ -408,8 +408,18 @@ impl PgEventStorage {
               AND (
                   -- IF the ven targets have at least one target in common with the event
                     e.targets && $3
-                        -- or IF the event targets are empty
-                        OR array_length(e.targets, 1) IS NULL
+                        -- or IF one of the (non-empty) nested target lists is a subset of the ven targets
+                        OR EXISTS (
+                            SELECT 1
+                            FROM jsonb_array_elements(e.nested_targets) AS g(target_list)
+                            WHERE jsonb_array_length(g.target_list) > 0
+                              AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $3
+                        )
+                        -- or IF both the event targets and nested targets are empty
+                        OR (
+                            array_length(e.targets, 1) IS NULL
+                            AND COALESCE(jsonb_array_length(e.nested_targets), 0) = 0
+                        )
                   )
             ORDER BY priority ASC, created_date_time DESC
             OFFSET $4 LIMIT $5
@@ -821,6 +831,51 @@ mod tests {
                 .unwrap();
             assert_eq!(events.len(), 1);
             assert_eq!(events, vec![event_5()]);
+        }
+
+        #[sqlx::test(fixtures("nested_targets"))]
+        // Listing events must return exactly those events a VEN can also retrieve by id.
+        async fn nested_targets_visibility(db: PgPool) {
+            let repo: PgEventStorage = db.into();
+
+            // Neither targets nor nested targets, though the latter is `[]` instead of `NULL`
+            let mut untargeted =
+                EventRequest::new("program-nested-4".parse().unwrap()).with_intervals(vec![]);
+            untargeted.nested_targets = Some(vec![]);
+            let untargeted = repo.create(untargeted, &None).await.unwrap();
+            let untargeted = untargeted.id.as_str();
+
+            let cases = [
+                (
+                    "ven-nested-1-client-id",
+                    vec!["event-nested-1", "event-nested-2", untargeted],
+                ),
+                ("ven-nested-2-client-id", vec!["event-nested-2", untargeted]),
+                (
+                    "ven-nested-3-client-id",
+                    vec!["event-nested-1", "event-nested-2", untargeted],
+                ),
+                ("ven-nested-4-client-id", vec!["event-nested-2", untargeted]),
+                ("does-not-exist", vec![untargeted]),
+            ];
+
+            for (client_id, mut expected) in cases {
+                let client_id: Option<ClientId> = Some(client_id.parse().unwrap());
+                let events = repo
+                    .retrieve_all(&QueryParams::default(), &client_id)
+                    .await
+                    .unwrap();
+                let mut ids: Vec<_> = events.iter().map(|e| e.id.as_str()).collect();
+                ids.sort();
+                expected.sort();
+                assert_eq!(ids, expected, "events listed for {client_id:?}");
+
+                for id in ["event-nested-1", "event-nested-2", untargeted] {
+                    let by_id = repo.retrieve(&id.parse().unwrap(), &client_id).await.ok();
+                    let listed = events.iter().find(|e| e.id.as_str() == id);
+                    assert_eq!(by_id.as_ref(), listed, "{id} for {client_id:?}");
+                }
+            }
         }
 
         #[sqlx::test(fixtures("programs", "events", "vens"))]
