@@ -394,15 +394,14 @@ impl PgEventStorage {
               -- according to the spec, we MUST only test query params
               -- against the event that the VEN object (and its resources) have as targets.
               -- Therefore, $2 is the intersection of the VEN targets and the filter targets.
-              -- The filter also matches if one of the (non-empty) nested target lists is a subset of $2.
+              -- The filter also matches if any of the nested target lists contains at least one target of $2.
               AND (
                   array_length($2::text[], 1) IS NULL
                   OR e.targets && $2
                   OR EXISTS (
                       SELECT 1
                       FROM jsonb_array_elements(e.nested_targets) AS g(target_list)
-                      WHERE jsonb_array_length(g.target_list) > 0
-                        AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $2
+                      WHERE ARRAY(SELECT jsonb_array_elements_text(g.target_list)) && $2
                   )
               )
               AND (
@@ -531,15 +530,14 @@ impl PgEventStorage {
             WHERE ($1::text IS NULL OR e.program_id = $1)
               -- IF filter targets are empty, do not filter.
               -- IF filter targets are not empty, filter only if they are in the event targets,
-              -- or if one of the (non-empty) nested target lists is a subset of the filter targets.
+              -- or if any of the nested target lists contains at least one of the filter targets.
               AND (
                   array_length($2::text[], 1) IS NULL
                   OR e.targets && $2
                   OR EXISTS (
                       SELECT 1
                       FROM jsonb_array_elements(e.nested_targets) AS g(target_list)
-                      WHERE jsonb_array_length(g.target_list) > 0
-                        AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $2
+                      WHERE ARRAY(SELECT jsonb_array_elements_text(g.target_list)) && $2
                   )
               )
             ORDER BY priority ASC, created_date_time DESC
@@ -831,6 +829,49 @@ mod tests {
                 .unwrap();
             assert_eq!(events.len(), 1);
             assert_eq!(events, vec![event_5()]);
+        }
+
+        #[sqlx::test(fixtures("nested_targets"))]
+        // A single target of a nested target list is enough to match the filter,
+        // but VEN clients still only get the events they have access to.
+        async fn filter_nested_targets(db: PgPool) {
+            let repo: PgEventStorage = db.into();
+
+            let cases: [(Option<&str>, &str, &[&str]); 7] = [
+                (None, "region-1", &["event-nested-1"]),
+                (None, "region-2", &["event-nested-1", "event-nested-2"]),
+                (None, "does-not-exist", &[]),
+                (
+                    Some("ven-nested-1-client-id"),
+                    "region-1",
+                    &["event-nested-1"],
+                ),
+                // not granted to this VEN
+                (Some("ven-nested-1-client-id"), "region-2", &[]),
+                // no access to event-nested-1, though it contains the target
+                (
+                    Some("ven-nested-2-client-id"),
+                    "region-2",
+                    &["event-nested-2"],
+                ),
+                (
+                    Some("ven-nested-3-client-id"),
+                    "group-2",
+                    &["event-nested-1"],
+                ),
+            ];
+
+            for (client_id, target, expected) in cases {
+                let filter = QueryParams {
+                    targets: TargetQueryParams(Some(vec![target.parse().unwrap()])),
+                    ..Default::default()
+                };
+                let client_id: Option<ClientId> = client_id.map(|id| id.parse().unwrap());
+                let events = repo.retrieve_all(&filter, &client_id).await.unwrap();
+                let mut ids: Vec<_> = events.iter().map(|e| e.id.as_str()).collect();
+                ids.sort();
+                assert_eq!(ids, expected, "filter {target} for {client_id:?}");
+            }
         }
 
         #[sqlx::test(fixtures("nested_targets"))]
