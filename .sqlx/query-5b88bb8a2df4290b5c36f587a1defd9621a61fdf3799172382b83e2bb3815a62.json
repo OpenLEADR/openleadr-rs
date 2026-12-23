@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT p.id,\n                   p.created_date_time,\n                   p.modification_date_time,\n                   p.program_name,\n                   p.interval_period,\n                   p.program_descriptions,\n                   p.payload_descriptors,\n                   p.targets AS \"targets:Vec<Target>\",\n                   p.attributes\n            FROM program p\n            WHERE\n              -- IF filter targets are empty, do not filter.\n              -- IF filter targets are not empty, filter only if they are in the program targets.\n              (array_length($1::text[], 1) IS NULL OR p.targets && $1)\n              AND ($4::text IS NULL OR p.program_name = $4)\n            ORDER BY created_date_time DESC\n            OFFSET $2 LIMIT $3\n            ",
+  "query": "\n            INSERT INTO program (\n                id,\n                created_date_time,\n                modification_date_time,\n                program_name,\n                interval_period,\n                program_descriptions,\n                payload_descriptors,\n                targets,\n                attributes,\n                nested_targets)\n            VALUES (\n                gen_random_uuid (),\n                now(),\n                now(),\n                $1, $2, $3, $4, $5, $6, $7)\n            RETURNING id,\n                created_date_time,\n                modification_date_time,\n                program_name,\n                interval_period,\n                program_descriptions,\n                payload_descriptors,\n                targets AS \"targets:Vec<Target>\",\n                attributes,\n                nested_targets\n            ",
   "describe": {
     "columns": [
       {
@@ -47,14 +47,22 @@
         "ordinal": 8,
         "name": "attributes",
         "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 9,
+        "name": "nested_targets",
+        "type_info": "Jsonb"
       }
     ],
     "parameters": {
       "Left": [
+        "Text",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
         "TextArray",
-        "Int8",
-        "Int8",
-        "Text"
+        "Jsonb",
+        "Jsonb"
       ]
     },
     "nullable": [
@@ -66,8 +74,9 @@
       true,
       true,
       false,
+      true,
       true
     ]
   },
-  "hash": "1cb058adf6b56954b0456a3d945f94736b37e5ad087f7b73eff2b63bca8fb717"
+  "hash": "5b88bb8a2df4290b5c36f587a1defd9621a61fdf3799172382b83e2bb3815a62"
 }
