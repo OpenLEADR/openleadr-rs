@@ -120,7 +120,7 @@ impl TryFrom<PostgresProgram> for Program {
                 payload_descriptors,
                 attributes,
                 targets: value.targets,
-                nested_targets: nested_targets,
+                nested_targets,
             },
         })
     }
@@ -352,8 +352,18 @@ impl PgProgramStorage {
               AND (
                   -- IF the ven targets have at least one target in common with the program
                     p.targets && $2
-                        -- or IF the program targets are empty
-                        OR array_length(p.targets, 1) IS NULL
+                        -- or IF one of the (non-empty) nested target lists is a subset of the ven targets
+                        OR EXISTS (
+                            SELECT 1
+                            FROM jsonb_array_elements(p.nested_targets) AS g(target_list)
+                            WHERE jsonb_array_length(g.target_list) > 0
+                              AND ARRAY(SELECT jsonb_array_elements_text(g.target_list)) <@ $2
+                        )
+                        -- or IF both the program targets and nested targets are empty
+                        OR (
+                            array_length(p.targets, 1) IS NULL
+                            AND COALESCE(jsonb_array_length(p.nested_targets), 0) = 0
+                        )
                   )
               AND ($5::text IS NULL OR p.program_name = $5)
             ORDER BY created_date_time DESC
@@ -670,6 +680,59 @@ mod tests {
             assert_eq!(programs.len(), 3);
             programs.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
             assert_eq!(programs, vec![program_1(), program_2(), program_3()]);
+        }
+
+        #[sqlx::test(fixtures("nested_targets"))]
+        // Listing programs must return exactly those programs a VEN can also retrieve by id.
+        async fn nested_targets_visibility(db: PgPool) {
+            let repo: PgProgramStorage = db.into();
+
+            let cases: [(&str, &[&str]); 5] = [
+                (
+                    "ven-nested-1-client-id",
+                    &[
+                        "program-nested-1",
+                        "program-nested-2",
+                        "program-nested-3",
+                        "program-nested-4",
+                    ],
+                ),
+                (
+                    "ven-nested-2-client-id",
+                    &["program-nested-3", "program-nested-4"],
+                ),
+                (
+                    "ven-nested-3-client-id",
+                    &["program-nested-2", "program-nested-3", "program-nested-4"],
+                ),
+                (
+                    "ven-nested-4-client-id",
+                    &["program-nested-3", "program-nested-4"],
+                ),
+                ("does-not-exist", &["program-nested-4"]),
+            ];
+
+            for (client_id, expected) in cases {
+                let client_id: Option<ClientId> = Some(client_id.parse().unwrap());
+                let programs = repo
+                    .retrieve_all(&QueryParams::default(), &client_id)
+                    .await
+                    .unwrap();
+                let mut ids: Vec<_> = programs.iter().map(|p| p.id.as_str()).collect();
+                ids.sort();
+                assert_eq!(ids, expected, "programs listed for {client_id:?}");
+
+                for id in [
+                    "program-nested-1",
+                    "program-nested-2",
+                    "program-nested-3",
+                    "program-nested-4",
+                ] {
+                    let by_id = repo.retrieve(&id.parse().unwrap(), &client_id).await.ok();
+                    let listed = programs.iter().find(|p| p.id.as_str() == id);
+                    assert_eq!(by_id.as_ref(), listed, "{id} for {client_id:?}");
+                }
+            }
         }
 
         #[sqlx::test(fixtures("programs"))]
