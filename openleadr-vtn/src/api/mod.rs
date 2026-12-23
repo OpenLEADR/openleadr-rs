@@ -7,8 +7,11 @@ use axum::{
 use axum_extra::extract::{Query, QueryRejection};
 use openleadr_wire::target::Target;
 use reqwest::StatusCode;
-use serde::{Deserialize, de::DeserializeOwned};
-use std::fmt::Debug;
+use serde::{
+    Deserialize, Deserializer,
+    de::{DeserializeOwned, Error as _},
+};
+use std::{fmt::Debug, num::ParseIntError};
 use validator::Validate;
 
 pub(crate) mod auth;
@@ -42,6 +45,26 @@ pub(crate) struct TargetQueryParams(pub Option<Vec<Target>>);
 impl TargetQueryParams {
     pub fn as_deref(&self) -> &[Target] {
         self.0.as_deref().unwrap_or_default()
+    }
+}
+
+/// Maximum page size for list requests. The specification requires at least 50.
+const MAX_PAGE_SIZE: i64 = 50;
+
+/// Page size when the client does not provide a `limit`
+fn default_limit() -> i64 {
+    50
+}
+
+/// Deserializes the `limit` query parameter, capping it to `MAX`.
+fn capped_limit<'de, const MAX: i64, D>(deserializer: D) -> Result<i64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let limit: Result<i64, ParseIntError> = String::deserialize(deserializer)?.parse();
+    match limit {
+        Ok(limit) => Ok(limit.min(MAX)),
+        Err(e) => Err(D::Error::custom(e)),
     }
 }
 
@@ -359,6 +382,33 @@ pub mod test {
             headers[header::WWW_AUTHENTICATE],
             r#"Bearer realm="VTN", error="invalid_token""#
         );
+    }
+
+    #[sqlx::test]
+    async fn all_lists_accept_large_limit_but_reject_invalid(db: PgPool) {
+        let test = ApiTest::new(db, "test-client", vec![Scope::ReadAll]).await;
+
+        for endpoint in [
+            "programs",
+            "events",
+            "reports",
+            "subscriptions",
+            "vens",
+            "resources",
+            "resource_groups",
+        ] {
+            for (limit, expected) in [
+                ("501", StatusCode::OK),
+                ("99999999999999999999", StatusCode::BAD_REQUEST),
+                ("0", StatusCode::BAD_REQUEST),
+                ("-1", StatusCode::BAD_REQUEST),
+                ("abc", StatusCode::BAD_REQUEST),
+            ] {
+                let path = format!("/{endpoint}?limit={limit}");
+                let status = test.empty_request(Method::GET, &path).await;
+                assert_eq!(status, expected, "{path}");
+            }
+        }
     }
 
     #[sqlx::test]

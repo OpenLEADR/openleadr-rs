@@ -312,18 +312,15 @@ async fn get_program_events(db: PgPool) {
 async fn filter_constraint_violation(db: PgPool) {
     let client = common::setup_client::<BusinessLogic>(db).await;
 
-    let err = client
+    // A limit above the maximum page size is capped, not rejected
+    client
         .get_events(
             None,
             Filter::none(),
             PaginationOptions { skip: 0, limit: 51 },
         )
         .await
-        .unwrap_err();
-    let Error::Problem(problem) = err else {
-        unreachable!()
-    };
-    assert_eq!(problem.status, StatusCode::BAD_REQUEST);
+        .unwrap();
 
     let err = client
         .get_events(

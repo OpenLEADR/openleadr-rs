@@ -223,13 +223,12 @@ pub struct QueryParams {
     pub(crate) client_name: Option<String>,
     #[serde(default)]
     pub(crate) skip: i64,
-    #[validate(range(min = 1, max = 50))]
-    #[serde(default = "get_50")]
+    #[validate(range(min = 1))]
+    #[serde(
+        default = "super::default_limit",
+        deserialize_with = "super::capped_limit::<{ super::MAX_PAGE_SIZE }, _>"
+    )]
     pub(crate) limit: i64,
-}
-
-fn get_50() -> i64 {
-    50
 }
 
 #[cfg(test)]
