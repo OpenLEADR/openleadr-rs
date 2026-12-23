@@ -19,6 +19,7 @@ use openleadr_wire::{
         Notification, NotifierOperationsTopics, NotifierTopicsResponse, NotifiersResponse,
         Operation, SerializationType, Subscription, SubscriptionId, SubscriptionRequest,
     },
+    target::Target,
 };
 use paho_mqtt::QoS;
 use reqwest::StatusCode;
@@ -30,7 +31,7 @@ use validator::Validate;
 
 use crate::{
     api::{AppResponse, ValidatedJson, ValidatedQuery},
-    data_source::{EventCrud, SubscriptionCrud, VenCrud, VenObjectPrivacy},
+    data_source::{EventCrud, SubscriptionCrud, VenCrud, VenObjectPrivacy, hide_targets},
     error::AppError,
     jwt::{Claims, Scope, User},
     state::{AppState, MqttState},
@@ -267,6 +268,26 @@ pub struct QueryParams {
     pub(crate) limit: i64,
 }
 
+/// Hides all targets the VEN has no access to, and returns whether the VEN may see the object.
+///
+/// That is the case if the object has neither targets nor nested targets, if the VEN has at least
+/// one of the targets, or if it has all targets of at least one of the nested target lists.
+fn match_and_hide_targets(
+    targets: &mut Vec<Target>,
+    nested_targets: &mut Option<Vec<Vec<Target>>>,
+    ven_targets: &[Target],
+) -> bool {
+    let is_untargeted = targets.is_empty()
+        && nested_targets
+            .as_deref()
+            .is_none_or(|nested_targets| nested_targets.is_empty());
+
+    hide_targets(targets, nested_targets, ven_targets);
+
+    // Only matching targets and nested target lists are left
+    is_untargeted || !targets.is_empty() || nested_targets.is_some()
+}
+
 async fn privacy_filter_object(
     object: &AnyObject,
     privacy: &dyn VenObjectPrivacy,
@@ -280,21 +301,14 @@ async fn privacy_filter_object(
     match object {
         AnyObject::Program(program) => {
             if claims.has_scope(Scope::ReadTargets) {
-                let targets = privacy.targets_by_client_id(client_id).await.ok()?;
-                let filtered_targets: Vec<_> = program
-                    .content
-                    .targets
-                    .iter()
-                    .filter(|t| targets.contains(t))
-                    .cloned()
-                    .collect();
-                if program.content.targets.is_empty() || !filtered_targets.is_empty() {
-                    let mut filtered_program = program.clone();
-                    filtered_program.content.targets = filtered_targets;
-                    Some(AnyObject::Program(filtered_program))
-                } else {
-                    None
-                }
+                let ven_targets = privacy.targets_by_client_id(client_id).await.ok()?;
+                let mut program = program.clone();
+                match_and_hide_targets(
+                    &mut program.content.targets,
+                    &mut program.content.nested_targets,
+                    &ven_targets,
+                )
+                .then_some(AnyObject::Program(program))
             } else {
                 None
             }
@@ -308,21 +322,14 @@ async fn privacy_filter_object(
         }
         AnyObject::Event(event) => {
             if claims.has_scope(Scope::ReadTargets) {
-                let targets = privacy.targets_by_client_id(client_id).await.ok()?;
-                let filtered_targets: Vec<_> = event
-                    .content
-                    .targets
-                    .iter()
-                    .filter(|t| targets.contains(t))
-                    .cloned()
-                    .collect();
-                if event.content.targets.is_empty() || !filtered_targets.is_empty() {
-                    let mut filtered_event = event.clone();
-                    filtered_event.content.targets = filtered_targets;
-                    Some(AnyObject::Event(filtered_event))
-                } else {
-                    None
-                }
+                let ven_targets = privacy.targets_by_client_id(client_id).await.ok()?;
+                let mut event = event.clone();
+                match_and_hide_targets(
+                    &mut event.content.targets,
+                    &mut event.content.nested_targets,
+                    &ven_targets,
+                )
+                .then_some(AnyObject::Event(event))
             } else {
                 None
             }
@@ -1841,6 +1848,101 @@ mod test {
             panic!("Unexpected result from filter.");
         };
         assert_eq!(bl_scopes_program.content.targets, vec![]);
+    }
+
+    fn event_and_program(
+        targets: &[Target],
+        nested_targets: &Option<Vec<Vec<Target>>>,
+    ) -> [AnyObject; 2] {
+        let mut event = EventRequest::new("program_id".parse().unwrap());
+        event.targets = targets.to_vec();
+        event.nested_targets = nested_targets.clone();
+
+        let mut program = ProgramRequest::new("Test Program");
+        program.targets = targets.to_vec();
+        program.nested_targets = nested_targets.clone();
+
+        [
+            AnyObject::Event(Event {
+                id: "event_id".parse().unwrap(),
+                created_date_time: DateTime::from_timestamp_nanos(15_000_000),
+                modification_date_time: DateTime::from_timestamp_nanos(15_000_000),
+                content: event,
+            }),
+            AnyObject::Program(Program {
+                id: "program_id".parse().unwrap(),
+                created_date_time: DateTime::from_timestamp_nanos(15_000_000),
+                modification_date_time: DateTime::from_timestamp_nanos(15_000_000),
+                content: program,
+            }),
+        ]
+    }
+
+    #[tokio::test]
+    async fn privacy_filter_object_filters_nested_targets() {
+        let t1: Target = "test_target_1".parse().unwrap();
+        let t2: Target = "test_target_2".parse().unwrap();
+
+        // The VEN only has access to `t1`.
+        // (targets, nested targets, what the VEN is expected to see)
+        let cases = vec![
+            // no access to any of the lists
+            (vec![], Some(vec![vec![t2.clone()]]), None),
+            // access to only a part of the list
+            (vec![], Some(vec![vec![t1.clone(), t2.clone()]]), None),
+            // non-matching lists are hidden
+            (
+                vec![],
+                Some(vec![vec![t1.clone()], vec![t1.clone(), t2.clone()]]),
+                Some((vec![], Some(vec![vec![t1.clone()]]))),
+            ),
+            // matches by nested targets only
+            (
+                vec![t2.clone()],
+                Some(vec![vec![t1.clone()]]),
+                Some((vec![], Some(vec![vec![t1.clone()]]))),
+            ),
+            // matches by regular targets only
+            (
+                vec![t1.clone()],
+                Some(vec![vec![t2.clone()]]),
+                Some((vec![t1.clone()], None)),
+            ),
+            // an empty list of nested targets means the object is not targeted
+            (vec![], Some(vec![]), Some((vec![], None))),
+        ];
+
+        for (targets, nested_targets, expected) in cases {
+            let expected = match &expected {
+                Some((targets, nested_targets)) => {
+                    event_and_program(targets, nested_targets).map(Some)
+                }
+                None => [None, None],
+            };
+
+            for (object, expected) in event_and_program(&targets, &nested_targets)
+                .iter()
+                .zip(expected)
+            {
+                let ven_result = privacy_filter_object(
+                    object,
+                    &TestVenObjectPrivacyTargets,
+                    &"test_client_id".parse().unwrap(),
+                    &Claims::from_scopes(vec![Scope::ReadTargets]),
+                )
+                .await;
+                assert_eq!(ven_result, expected, "VEN notification for {object:?}");
+
+                let bl_result = privacy_filter_object(
+                    object,
+                    &TestVenObjectPrivacyNoCallExpected,
+                    &"other_test_client_id".parse().unwrap(),
+                    &Claims::from_scopes(vec![Scope::ReadAll]),
+                )
+                .await;
+                assert_eq!(bl_result.as_ref(), Some(object));
+            }
+        }
     }
 
     #[tokio::test]
