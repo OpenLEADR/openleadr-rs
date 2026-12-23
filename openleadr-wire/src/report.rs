@@ -167,7 +167,7 @@ pub struct ReportDescriptor {
         length(max = 128),
         custom(function = "crate::target::validate_nested_targets")
     )]
-    pub nested_targets: Vec<Vec<Target>>,
+    pub nested_targets: Option<Vec<Vec<Target>>>,
     /// True if report should aggregate results from all targeted resources. False if report
     /// includes results for each resource.
     #[serde(default = "bool_false")]
@@ -215,7 +215,7 @@ impl ReportDescriptor {
             repeat: 1,
             report_intervals: Default::default(),
             conditions: None,
-            nested_targets: vec![],
+            nested_targets: None,
         }
     }
 }
@@ -362,6 +362,51 @@ mod tests {
             serde_json::from_str::<ReportDescriptor>(json).unwrap(),
             expected
         );
+    }
+
+    #[test]
+    fn descriptor_nested_targets_roundtrip() {
+        let json =
+            r#"{"payloadType":"USAGE","nestedTargets":[["group-1","region-1"],["group-2"]]}"#;
+        let descriptor: ReportDescriptor = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            descriptor.nested_targets,
+            Some(vec![
+                vec!["group-1".parse().unwrap(), "region-1".parse().unwrap()],
+                vec!["group-2".parse().unwrap()],
+            ])
+        );
+
+        let serialized = serde_json::to_string(&descriptor).unwrap();
+        assert_eq!(
+            serde_json::from_str::<ReportDescriptor>(&serialized).unwrap(),
+            descriptor
+        );
+
+        let absent = serde_json::to_value(ReportDescriptor::new(ReportType::Usage)).unwrap();
+        assert!(absent.get("nestedTargets").is_none());
+    }
+
+    #[test]
+    fn descriptor_nested_targets_are_validated_with_the_event() {
+        let event = |nested_targets| {
+            let mut descriptor = ReportDescriptor::new(ReportType::Usage);
+            descriptor.nested_targets = Some(nested_targets);
+            crate::event::EventRequest::new("program-1".parse().unwrap())
+                .with_report_descriptors(vec![descriptor])
+        };
+        let target: Target = "foo".parse().unwrap();
+
+        assert!(event(vec![vec![target.clone()]]).validate().is_ok());
+
+        // Too many target lists (129 > 128)
+        assert!(event(vec![vec![target.clone()]; 129]).validate().is_err());
+
+        // Empty target list
+        assert!(event(vec![vec![]]).validate().is_err());
+
+        // Too many targets in target list (129 > 128)
+        assert!(event(vec![vec![target; 129]]).validate().is_err());
     }
 
     #[test]

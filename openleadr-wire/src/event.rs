@@ -65,6 +65,7 @@ pub struct EventRequest {
     )]
     pub nested_targets: Option<Vec<Vec<Target>>>,
     /// A list of reportDescriptor objects. Used to request reports from VEN.
+    #[validate(nested)]
     pub report_descriptors: Option<Vec<ReportDescriptor>>,
     /// A list of payloadDescriptor objects.
     pub payload_descriptors: Option<Vec<EventPayloadDescriptor>>,
