@@ -2015,9 +2015,9 @@ dependencies = [
 
 [[package]]
 name = "paho-mqtt"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6196b359eb062e0a65fcc35488a34b03eadfd4833a9357ab1dd3c198b84c377"
+checksum = "21255d8ab7f211f1420fcd2d5a472f54bfee5d00af1c3d6ccd302c471403663e"
 dependencies = [
  "async-channel",
  "crossbeam-channel",
