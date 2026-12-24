@@ -8,16 +8,9 @@ services:
     environment:
       RUST_LOG: openleadr_vtn=trace,sqlx=info,debug
       OAUTH_TOKEN_URL: http://localhost:3000/auth/token
-      OAUTH_BASE64_SECRET: YWV1Zm50em9hbEhRU3JzM01sN3dBUkJmaU5laHJQQXA=
       DATABASE_URL: postgres://openadr:openadr@db:5432/openadr
-      MQTT_URL: mqtt://mqtt:1883
-      MQTT_USERNAME: ${MQTT_USERNAME}
-      MQTT_PASSWORD: ${MQTT_PASSWORD}
-      MQTT_INGEST_REPORTS: ${MQTT_INGEST_REPORTS}
     depends_on:
       db:
-        condition: service_healthy
-      mqtt:
         condition: service_healthy
 
   db:
@@ -38,11 +31,15 @@ services:
     volumes:
       - database-data:/var/lib/postgresql/
 
-  mqtt:
+  # Insecure broker for the tests only (see rabbitmq.conf). The profile keeps a plain
+  # `docker compose up` from starting it; `docker compose up insecure-mqtt` still does.
+  insecure-mqtt:
+    profiles: [ test ]
     image: docker.io/rabbitmq:4
     environment:
-      RABBITMQ_DEFAULT_USER: ${MQTT_USERNAME}
-      RABBITMQ_DEFAULT_PASS: ${MQTT_PASSWORD}
+      # Test credentials, also used by VtnConfig::from_env_with_test_defaults
+      RABBITMQ_DEFAULT_USER: user
+      RABBITMQ_DEFAULT_PASS: password
     ports:
       - ${MQTT_PORT}:1883
     command: "sh -c 'rabbitmq-plugins enable --offline rabbitmq_mqtt rabbitmq_auth_backend_oauth2; rabbitmq-server'"

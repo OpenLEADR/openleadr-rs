@@ -131,18 +131,24 @@ Here required indicates that when enabling MQTT, the environment variable is req
 account should have sufficient rights to publish to all topics mentioned above.
 
 MQTT is disabled when none of `MQTT_URL`, `MQTT_USERNAME` and `MQTT_PASSWORD` are set. Setting only
-some of them is a configuration error and the VTN will refuse to start. The docker compose setup
-enables MQTT by default; to run it without MQTT and without starting the broker, use
-```bash
-docker compose -f docker-compose.no-mqtt.yml up -d
-```
+some of them is a configuration error and the VTN will refuse to start.
+
+The docker compose setup contains an MQTT broker for running the tests. Its configuration
+gives every client access to everything and uses a fixed signing key, so it is not secure. Therefore,
+`docker compose up` does not start it and the VTN in the docker compose setup runs without MQTT.
+Start the broker explicitly with `docker compose up -d insecure-mqtt`.
+
+The `.env` file in the repository root contains neither MQTT settings nor `OAUTH_BASE64_SECRET`, so
+`cargo run` starts the VTN without MQTT and with a random secret. The tests fall back to the test
+broker and a publicly known test secret when these are not set in the environment. Never use that
+secret in production: the VTN refuses to start with it.
 
 ### Testing
 
 To run the tests, you need to start a Postgres database, MQTT broker, and run the migrations:
 
 ```bash
-docker compose up -d db mqtt
+docker compose up -d db insecure-mqtt
 cargo sqlx migrate run
 # alternatively, you can also reset the database to an empty state
 cargo sqlx db reset
