@@ -1,0 +1,633 @@
+= Changelog
+:doctype: book
+:title-page: true
+:title-logo-image: image::openadr-logo.svg[OpenADR Logo,pdfwidth=90%,align=center]
+:sectnums:
+:source-highlighter: rouge
+:imagesdir: ./assets
+:description: Changelog for the OpenADR 3 specification.
+:revnumber: 3.1.1.0
+:revdate: 2026-11-05
+
+// Header kept minimal, if you need any new features (e.g. diagrams), please take from Definition.adoc
+
+[[changelog_1.1.0]]
+
+== Changes in OpenADR 3 1.1.0
+
+[[changelog_summary]]
+
+=== Summary
+
+This changelog describes the net change since release 3.1.0 of the specification.
+OpenADR 3 1.1.0 contains:
+
+* New features, all optional for clients:
+** notification and reporting transports
+** conditional reporting
+** targeting
+** pagination
+** queries
+** new properties on existing objects
+** optional security profiles
+* Corrections that align `openadr3.yaml` with the prose and with the reference implementation.
+* Rules for VTN behavior that release 3.1.0 left open, such as message validation, object deletion, and the handling of tokens.
+* Minor breaking changes.
+
+[IMPORTANT]
+====
+OpenADR 3 is the name of the specification, and 1.1.0 is the version of this release: the 3 is not part of the version number.
+The previous release was published as 3.1.0, and its `openadr3.yaml` declared version 1.0.0 for the API.
+Even though this release is a minor upgrade, it contains breaking changes.
+We are aware that this is not strictly compliant with Semantic Versioning, which would have required a new major version.
+The full list of breaking changes is in <<breaking_changes,Breaking Changes>>.
+====
+
+The breaking changes are small in scope, but after them a VEN or VTN that conforms to release 3.1.0 can stop conforming, or stop working with a counterpart that implements this release.
+
+`openadr3.yaml` changed, and `info.version` is now `1.1.0`.
+Implementers who generate code from it have to regenerate: the request schemas for ven and resource objects, the program payload descriptors, the `duration` default, the string length bounds, and the subscription `objectOperation` schema all differ from the 3.1.0 file.
+
+=== Editorial Changes
+
+These changes state no new requirement and need no change in a VEN or VTN.
+
+* *AsciiDoc source*: The Definition and the User Guide are written in AsciiDoc instead of Markdown, without a change in content.
+Spelling and style are checked on every change, and the diagrams share one color scheme.
+* *Plain text version*: The Definition, the User Guide, and this changelog also each have a plain text version, a single self-contained AsciiDoc file that suits tools such as AI agents.
+* *Release zip*: The release is published as one zip, `OpenADR-3-specification-v1.1.0.zip`.
+It holds the PDF and plain text version of the Definition, the User Guide, and this changelog, the OpenAPI document, and a `README.md` that explains each file.
+The files are named after the document and the release version, for example `Definition-v1.1.0.pdf`, `Changelog-v1.1.0.adoc` and `openadr3-v1.1.0.yaml`.
+* <<UG-01>>
+* <<DEF-10>>
+* <<DEF-11>>
+* <<DEF-12>>
+* <<DEF-13>>
+* <<DEF-14>>
+* <<DEF-15>>
+* <<DEF-16>>
+
+=== List of Changes
+
+[[breaking_changes]]
+
+==== Breaking Changes
+
+This list holds every breaking change of this release, in order of importance.
+A change is breaking when a VEN or VTN that conforms to release 3.1.0 no longer conforms, or no longer works with a counterpart that implements this release.
+
+.For Everyone
+* <<DEF-01>>
+* <<API-01>>
+* <<API-02>>
+* <<API-03>>
+* <<DEF-02>>
+* <<API-04>>
+* <<API-05>>
+* <<API-06>>
+
+.For VENs
+* <<API-07>>
+* <<API-08>>
+
+.For VTNs
+* <<DEF-03>>
+* <<DEF-04>>
+* <<API-09>>
+* <<API-10>>
+* <<API-14>>
+* <<API-15>>
+* <<API-16>>
+* <<DEF-05>>
+
+[[new_features]]
+
+==== New Features
+
+All new features are optional for clients.
+API-14, API-15, and API-16 are also breaking changes for VTNs.
+
+* <<API-11>>
+* <<API-12>>
+* <<API-13>>
+* <<API-14>>
+* <<API-15>>
+* <<API-16>>
+* <<API-17>>
+* <<API-18>>
+* <<API-19>>
+* <<API-20>>
+* <<DEF-06>>
+
+[[other_changes]]
+
+==== Other Changes
+
+These changes correct or clarify the specification without a new feature.
+
+* <<API-21>>
+* <<DEF-07>>
+* <<DEF-08>>
+* <<DEF-09>>
+* <<API-22>>
+* <<API-23>>
+* <<API-24>>
+
+[[change_details]]
+
+== Change Details
+
+Each item states the impact on VENs and VTNs, and names BL clients where a change affects them.
+The `Where` line of an item has the form "document: what changed", with the document being the Definition, the User Guide, `openadr3.yaml`, or the OpenADR 3 Schemas repository.
+An item without a `Before` line describes a rule that release 3.1.0 did not state, and a new feature or an editorial change has a `Change` line instead of `Before` and `After`.
+
+=== Breaking Changes for Everyone
+
+[[DEF-01]]
+
+==== DEF-01: VTN Rejects Requests That Violate Schema Constraints
+
+Where:: Definition: section "Message Validation".
+Before:: A VTN only had to reject request bodies that lack required fields, and other validation was an implementation detail.
+After:: A VTN SHALL respond with 400 Bad Request and a problem object when a request lacks a required field or a value violates a constraint in `openadr3.yaml`: maximum string length, minimum and maximum value, or format and pattern.
+No resource is created or updated.
+Application content validation, such as enumeration values, stays with the clients, and a VTN MAY ignore content that the schema does not describe.
+Impact:: Clients that send empty names or strings over the bounds of <<API-04,API-04>> now get 400 where a lenient VTN accepted them.
+
+[[API-01]]
+
+==== API-01: Program Payload Descriptors Split into Event and Report Lists
+
+Where:: `openadr3.yaml`: `programRequest`, `eventPayloadDescriptor`, and `reportPayloadDescriptor`; User Guide: section "payloadDescriptors".
+Before:: `programRequest.payloadDescriptors` mixed both descriptor types, told apart by a required `objectType` of `EVENT_PAYLOAD_DESCRIPTOR` or `REPORT_PAYLOAD_DESCRIPTOR`.
+After:: `programRequest` has `eventPayloadDescriptors` and `reportPayloadDescriptors`, both nullable with default `null`, and neither descriptor schema has `objectType`.
+The `payloadDescriptors` lists of `event` and `report` keep their names.
+Impact:: A VEN reads the two new lists, and a BL writes them.
+A model that requires `objectType` rejects the new descriptors.
+Generated models have to be regenerated.
+
+[[API-02]]
+
+==== API-02: Single Request Schemas for VEN and Resource Objects
+
+Where:: `openadr3.yaml`: `venRequest`, `resourceRequest`, `ven`, and `resource`; Definition: sections "VEN Created Object Privacy" and "Targeted Objects".
+Before:: `venRequest` was `oneOf` `BlVenRequest` and `VenVenRequest`, and `resourceRequest` was `oneOf` `BlResourceRequest` and `VenResourceRequest`, each with a required one-value `objectType` such as `BL_VEN_REQUEST`.
+`BlVenRequest` required `clientID`, both resource variants required `venID`, and `BlResourceRequest` also required `clientID`.
+After:: `venRequest` has a required `venName` and optional `clientID`, `targets`, and `attributes`.
+`resourceRequest` has a required `resourceName` and the same optional properties, plus `venID`.
+No request has `objectType`, and the `ven` and `resource` objects that the VTN returns still require `clientID` and `venID`.
+The VTN tells BL from VEN by the token, and only the BL provides `clientID`, `venID`, and `targets`.
+For a VEN, the VTN writes `clientID`, and `venID` on a resource.
+The VTN SHALL respond with 403 Forbidden to a VEN request with a `clientID`, a VEN request to `/resources` with a `venID`, or a VEN request with a non-empty `targets` list; `null` and `[]` pass.
+When a VEN updates its ven or resource object, the VTN SHALL keep the targets already present.
+Impact:: Models generated from the `oneOf` schemas have to be regenerated.
+A VEN that sends back an object it has read has to remove `clientID`, `venID`, and `targets` first.
+
+[[API-03]]
+
+==== API-03: Token Endpoint Errors Use the OAuth Error Object
+
+Where:: `openadr3.yaml`: `paths./auth/token.post.responses.400` and `components.schemas.authError`.
+Before:: A 400 from `POST /auth/token` was described by the `problem` schema.
+After:: A 400 from `POST /auth/token` is an `authError` object with `error`, `error_description`, and `error_uri`, as defined in RFC 6749.
+The `read_bl` scope is now declared, `/auth/server`, `/auth/token`, and the `notifyEvent` callback are marked as requiring no authentication, and missing error responses are added to `/auth/server`, `/notifiers`, and the callback.
+Impact:: Clients parse `authError` instead of `problem` when a token request fails.
+
+[[DEF-02]]
+
+==== DEF-02: Timestamps Need a Capital T and Z, and Durations Must Be ISO 8601
+
+Where:: Definition: section "Datetime and Duration"; User Guide: section "intervalPeriod.duration".
+Before:: The `dateTime` schema only said "datetime in RFC 3339 format".
+After:: Timestamps MUST be in RFC 3339 format with a capital T and a capital Z for UTC, and MUST NOT use the "-00:00" offset.
+Durations MUST be ISO 8601 durations.
+A VTN SHALL write timestamps this way and SHALL respond with 400 to a request with a timestamp or duration that breaks these rules.
+The User Guide advises against months and years in durations, except "P9999Y", because they are ambiguous across time zone changes and leap years.
+Impact:: A client that sends a lowercase t or z, or the "-00:00" offset, gets 400, but most date libraries already emit the capital letters.
+
+[[API-04]]
+
+==== API-04: String Length Limits and No Fractional Seconds
+
+Where:: `openadr3.yaml`: `components.schemas.dateTime` and string properties across the file.
+Before:: These strings had no length bounds, and `problem.instance` had a minimum length of 3.
+After:: A `dateTime` has 20 to 25 characters, and its description says "Time zone offset allowed but no fractional seconds".
+The properties `eventName`, `reportName`, `currency`, the MQTT `username`, and `problem.title` have 1 to 128 characters.
+The properties `error_description`, `problem.detail`, and the notifier topic strings have 1 to 256 characters, and the `bearerToken` of an object operation has 1 to 4096 characters.
+String values in `valuesMap` have 0 to 8000 characters, MQTT URIs and certificate fields have 2 to 8000, and `problem.instance` has at least 2.
+Impact:: A VTN rejects an empty name or a string over its bound with 400 (<<DEF-01,DEF-01>>).
+The length bound rejects a timestamp with microseconds, but not one with milliseconds such as "2026-01-20T01:01:00.000Z", which only the description rules out.
+Many date libraries emit fractional seconds by default, JavaScript's `toISOString()` for example.
+
+[[API-05]]
+
+==== API-05: Deleting Reports Requires the New `delete_reports` Scope
+
+Where:: `openadr3.yaml`: `paths./reports/{reportID}.delete.security`.
+Before:: `DELETE /reports/{reportID}` required `write_reports`, "only VENs can write to reports".
+After:: `DELETE /reports/{reportID}` requires the new scope `delete_reports`, "BL and VENs can delete reports", and `write_reports` reads "VENs can write to reports".
+No other operation changes scope.
+Impact:: A token with only `write_reports` is refused on the delete operation, so a VTN grants `delete_reports` to the clients that may delete reports.
+
+[[API-06]]
+
+==== API-06: Duration Defaults to Null
+
+Where:: `openadr3.yaml`: `components.schemas.duration`; User Guide: section "Event and Interval Timing".
+Before:: `duration` had `default: PT0S` and was not nullable, so an absent `event.duration` made the event zero length, against the User Guide.
+After:: `duration` has `default: null` and `nullable: true`.
+An absent `event.duration` does not truncate the event, an absent interval duration inherits from the event, and an absent `randomizeStart` means no randomization.
+Impact:: A model that fills an absent duration with `PT0S`, or that rejects `null`, has to change.
+
+=== Breaking Changes for VENs
+
+[[API-07]]
+
+==== API-07: New Start Value for Immediate Events
+
+Where:: `openadr3.yaml`: `intervalPeriod` description; User Guide: sections "intervalPeriod.start", "'Do It Now' Event", and "Event Cancellation".
+Before:: A start of "0000-00-00" meant 'now', both for a 'do it now' event and to cancel an event, but month 00 and day 00 never passed the `date-time` format check.
+A first interval with this start was 'do it now' when the event had no `intervalPeriod`.
+After:: The start that means 'now' is "0001-01-01T00:00:00Z", used with duration "P9999Y" for a 'do it now' event and with no duration to cancel an event.
+A first interval without a start of its own is undefined when the event has no start either, and a VEN may ignore its intervals.
+An interval with its own start needs no event-level start.
+Impact:: A VEN that only recognizes year 0000 reads the new value as a date in the distant past, so the event still counts as started.
+A BL has to send the new value.
+
+[[API-08]]
+
+==== API-08: Notifications No Longer Carry Targets
+
+Where:: `openadr3.yaml`: `components.schemas.notification`.
+Before:: `notification` had an optional nullable `targets` array.
+After:: The property is removed.
+A message that still carries it validates, because `notification` allows additional properties.
+Impact:: A VEN that reads `notification.targets` cannot rely on it, and a VTN that generates its models from the schema stops sending it.
+
+=== Breaking Changes for VTNs
+
+[[DEF-03]]
+
+==== DEF-03: Deleting a Parent Deletes Its Children
+
+Where:: Definition: new section "Object Deletion".
+After:: When a parent object is deleted, a VTN SHALL delete its children: the events of a program and their reports, and the resources of a ven.
+A VTN SHALL notify clients of these deletions as if a client had made them.
+A VTN SHALL delete a subscription whose `programID` refers to a deleted program, after sending it the program deletion if it asked for that.
+Impact:: A VEN receives delete notifications for cascaded deletions and loses its subscriptions on a deleted program.
+
+[[DEF-04]]
+
+==== DEF-04: VTN Protects VEN Resources and MQTT Topics by Client
+
+Where:: Definition: sections "VEN Created Object Privacy", "VEN PUSH", and "Targeted Objects".
+Before:: The VTN wrote `clientID` into the ven, subscription, and report objects that a VEN creates.
+After:: The VTN also writes `clientID` into the resources that a VEN creates.
+For upstream MQTT, the VTN and its broker MUST enforce topic access control based on the `clientID` of the token, and a VEN may only publish to the topics it got from `GET /notifiers/mqtt/topics/upload/report`.
+A VTN that supports MQTT SHALL publish a targeted notification on a VEN-specific topic, such as `<VTN_baseURL>/notifiers/mqtt/topics/events/{clientID}`, and SHALL keep other VENs from subscribing to it.
+Impact:: A VTN that only offers webhooks is affected by the resource rule only.
+A VEN on MQTT receives targeted notifications on its own topic.
+
+[[API-09]]
+
+==== API-09: VTN Answers Invalid Tokens with 401 and `WWW-Authenticate`
+
+Where:: Definition: sections "Response Codes and Errors" and "Invalid Tokens"; `openadr3.yaml`: `PUT /programs/{programID}` and the MQTT program topic operations.
+Before:: The standard response codes had no `401`, although the client credential flow said that an invalid or expired token gets an Unauthorized response.
+After:: `401` Unauthorized is a standard response code, and a VTN SHALL implement sections 2.1 and 3 of RFC 6750, which define the `Authorization` request header and the `WWW-Authenticate` response header.
+`PUT /programs/{programID}` has a `401` response and uses the shared response components.
+The three MQTT program topic operations and `GET /notifiers/mqtt/topics/upload/report` have a `403` response.
+Impact:: A VTN that answers an invalid or expired token without a `WWW-Authenticate` header no longer conforms.
+
+[[API-10]]
+
+==== API-10: Listing Notifiers Requires `read_ven_objects` Instead of `read_all`
+
+Where:: `openadr3.yaml`: `paths./notifiers.get.security`.
+Before:: `GET /notifiers` required `read_all`, "BL can read all resources".
+After:: `GET /notifiers` requires `read_ven_objects`, and `GET /notifiers/mqtt/topics/reports` still requires `read_bl`.
+Impact:: A VEN can now list the notifiers.
+A BL whose token carries only `read_all` is refused and needs `read_ven_objects` as well.
+
+[[DEF-05]]
+
+==== DEF-05: One ven Object per VEN Client
+
+Where:: Definition: section "VEN Created Object Privacy".
+After:: A VEN client has at most one ven object, and the VTN MUST respond with 409 Conflict when it creates a second one with the same `clientID`.
+When a VEN creates a resource, the VTN MUST write the object ID of the VEN's ven object into the resource's `venID`, and MUST respond with 400 Bad Request when that ven object does not exist.
+Impact:: A VEN has to create its ven object before its resources.
+
+=== New Features
+
+API-14, API-15, and API-16 are also breaking changes for VTNs, listed under "For VTNs" in <<breaking_changes,Breaking Changes>>.
+
+[[API-11]]
+
+==== API-11: WebSocket Notifier Binding
+
+Where:: `openadr3.yaml`: `paths./notifiers/ws.get`, `components.schemas.notifiersResponse.properties.WEBSOCKET`, `components.schemas.objectOperation`; Definition: sections "WebSocket" under "Notifications" and under "Security"; User Guide: section "Notifications via WebSocket".
+Before:: The VTN delivered notifications over webhooks and MQTT only.
+The inline items schema of `subscriptionRequest.objectOperations` required `[objects, operations, callbackUrl]`; release 3.1.0 had no `objectOperation` component.
+After:: A VTN advertises `WEBSOCKET: true` in `GET /notifiers`.
+A VEN or BL client opens a connection with `GET /notifiers/ws`, the `Connection: Upgrade` and `Upgrade: websocket` headers, and the OAuth2 bearer token it uses for REST requests; the operation requires the scope `read_ven_objects`.
+A subscription selects the binding with an `objectOperations` entry whose new `mechanism` is `WEBSOCKET`; the default is `WEBHOOK`.
+A `WEBSOCKET` entry SHALL NOT include `callbackUrl` or `bearerToken`, and a `WEBHOOK` entry SHALL include `callbackUrl`; the VTN SHALL respond with 400 otherwise, and also when it does not support WebSocket.
+The VTN delivers each notification in one text frame with the JSON of the webhook format, keeps at most one connection per client and closes the earlier one with code 4009 when a new one opens, closes connections at regular intervals so that clients authenticate again, and does not replay notifications that a client missed.
+Clients MUST use `wss`, and a VTN MUST reject an upgrade that is not protected by TLS.
+A client MUST support automatic reconnection and obtain a fresh token when the previous one has expired.
+The rule of release 3.1.0 that a VTN SHALL make a request to the callback URL when the conditions of a subscription are met is now in the User Guide, section "Notifications" under "Webhook", limited to entries with the `WEBHOOK` mechanism.
+The `objectOperation` schema therefore no longer requires `callbackUrl`: `required` is `[objects, operations]`, and the webhook rule lives in the prose and in the property description.
+VEN impact:: None unless the VEN uses the binding.
+A model generated from release 3.1.0 that requires `callbackUrl` rejects a subscription object with a `WEBSOCKET` entry, which a client of that release does not create.
+VTN impact:: Optional, as MQTT is.
+A VTN that does not support it SHALL answer 400 to a `WEBSOCKET` subscription, and every VTN has to check the presence of `callbackUrl` on `WEBHOOK` entries itself, because the schema no longer does.
+
+[[API-12]]
+
+==== API-12: MQTT Upstream Reporting
+
+Where:: `openadr3.yaml`: `paths./notifiers/mqtt/topics/upload/report.get`, `components.schemas.mqttNotifierBindingObject.properties.upstreamSupported`, `components.schemas.mqttUploadRequest`; Definition: sections "MQTT Upstream" and "Notifications"; User Guide: section "Notifications via MQTT".
+Before:: A VEN could create reports only with a REST POST, and MQTT carried notifications from the VTN to clients only.
+After:: A VEN may push reports to a VTN over the same MQTT binding it uses for notifications, as an alternative to a REST POST.
+A VTN SHALL provide upload topics specific to the requestor from `GET /notifiers/mqtt/topics/upload/report`, which requires the scope `read_ven_objects`, and SHALL NOT provide upload topics to a BL client but respond with 403 Forbidden.
+The binding object `mqttNotifierBindingObject` has an optional boolean `upstreamSupported`.
+A new informative schema `mqttUploadRequest`, with `objectType`, `operation`, and `object`, describes what goes in the body of a report that a VEN publishes over MQTT.
+The section "Notifications" states that a VTN SHALL support webhook notifications and MAY support MQTT, so MQTT support is optional.
+Impact:: Optional for both; a VTN that supports upstream MQTT hands out requestor-specific topics and enforces the access control in <<DEF-04,DEF-04>>.
+
+[[API-13]]
+
+==== API-13: Conditional Reporting
+
+Where:: `openadr3.yaml`: `components.schemas.reportDescriptor.properties.conditions`; OpenADR 3 Schemas repository: definitions `DELTA_RELATIVE` and `DELTA_ABSOLUTE` in `report-conditions.schema.yaml`; User Guide: sections "reportDescriptor" and "Monitoring with Reporting by Exception (RBE) triggers".
+Before:: A VEN generated reports at a fixed `frequency` or ad hoc.
+After:: `reportDescriptor` has an optional `conditions` array of `valuesMap` objects that define the triggers under which an ad hoc report must be generated.
+Two condition types are defined: `DELTA_RELATIVE`, a change against the last reported value as a fraction where 1.0 is 100 percent, and `DELTA_ABSOLUTE`, an absolute change.
+With `frequency` 0, a report MUST be generated when a condition is met; with `frequency` above 0, reporting is hybrid: a report when a condition is met, or at the latest after that many intervals.
+A `reportDescriptor` with conditions MUST contain a `readingType`.
+The condition definitions now live with the other enumerations in the OpenADR 3 Schemas repository.
+Impact:: A VEN that receives a descriptor with conditions evaluates them and generates the reports; a VTN stores and returns the property.
+
+[[API-14]]
+
+==== API-14: Targeting with OR Matching, Nested Targets, and Subscription Targets
+
+Where:: Definition: section "Targeted Objects"; `openadr3.yaml`: `targets` and `nestedTargets` of `programRequest`, `eventRequest`, `reportDescriptor`, and `subscriptionRequest`, and the `read_targets` scope description; User Guide: sections "Targeting", "Nested Targets", and "Dynamic Targeting".
+Before:: A VEN had to include matching `targets` in its query to read a targeted program or event.
+The VTN performed a logical AND of the targets in the request and the targets of the ven and its resource objects, and returned an empty set when they did not match.
+The `targets` property of `subscriptionRequest` was an optional nullable array "used by server to filter notifications", without a stated rule.
+Target hiding did not apply to ven, resource, and subscription objects.
+After:: A VEN's granted targets are the union of the `targets` of its ven object and of all its resource objects; only BL writes them (<<API-02,API-02>>).
+A program, event, or report descriptor carries `targets`, a list of strings, and the new `nestedTargets`, a list of lists.
+A VTN SHALL consider the targets matched when the granted targets contain at least one string of `targets` or every string of at least one list in `nestedTargets`.
+A `targets` query parameter only filters the result.
+A GET of a single targeted object that does not match returns 404 Not Found.
+The VTN trims a returned targeted object so that its `targets` and `nestedTargets` contain only what the recipient's granted targets cover.
+Notifications follow the same match, and the VTN SHALL use the `clientID` of each subscription to find the granted targets.
+The schema `subscriptionRequest` has `targets` and `nestedTargets` again: with `targets`, the VTN SHALL only create a webhook notification when the object contains one of them.
+The `targets` and `nestedTargets` of `programRequest`, `eventRequest`, `reportDescriptor`, and `subscriptionRequest` have `maxItems: 128`, and a nested list has `minItems: 1`; the `targets` of `venRequest` and `resourceRequest` have no maximum.
+The `targets` of `programRequest`, `eventRequest`, and `reportDescriptor` lose `default: null` and stay `nullable: true`, as `subscriptionRequest.targets` does.
+The `read_targets` scope description reads "VENs may only read objects with targets by having granted targets".
+VEN impact:: For a VEN this is a feature: it no longer needs to pass `targets` to read targeted objects, and one that still does gets a filtered result.
+The new `maxItems: 128` is a theoretical break for a VEN that reads larger arrays.
+Against release 3.1.0, `subscriptionRequest.targets` gains `maxItems: 128`, loses `default: null`, and gets a defined rule.
+VTN impact:: A VTN that requires matching `targets` in the query, applies the AND rule, or returns an empty set instead of 404 no longer conforms.
+It has to implement the match, the filter, the trimming, and the subscription rule, and to reject those lists when they exceed 128 items.
+
+[[API-15]]
+
+==== API-15: Pagination with Link Headers
+
+Where:: Definition: section "Pagination" under "General Usage"; `openadr3.yaml`: `components.headers.link` and the `200` responses of `GET /programs`, `/events`, `/reports`, `/subscriptions`, `/vens`, and `/resources`.
+Before:: Clients paged collections with the `skip` and `limit` query parameters only, described in section "Response Filtering".
+After:: `skip` and `limit` keep their meaning and move to the new section.
+A VTN SHALL also support link-based pagination with the `Link` header field of RFC 8288: one link with relation type `next` while objects selected by the request remain after the response, and none on the last page.
+The link addresses the same collection with the other query parameters of the request and selects the next page either with `skip` or with a parameter the VTN defines, such as a cursor.
+A client follows the link with a GET; any request MAY set its own `limit`, and other changes to the link give an undefined result.
+Over a sequence of links a VTN SHALL return each object of the collection exactly once, in a consistent order.
+The six collection GETs declare the `Link` response header.
+VEN impact:: For a client this is a feature: it may follow the links instead of computing `skip` itself, and a client that pages with `skip` and `limit` may ignore the header.
+VTN impact:: Every VTN has to send the `Link` header with a `next` link on these responses; a VTN without it no longer conforms.
+
+[[API-16]]
+
+==== API-16: Maximum Page Size Set by the VTN
+
+Where:: Definition: section "Pagination"; `openadr3.yaml`: the `limit` query parameter of the six collection GETs.
+Before:: `limit` had `maximum: 50` and no declared default, so a VTN could not serve larger pages, and the specification did not say what to do when `limit` exceeded the maximum.
+After:: `limit` declares `default: 50`, which makes the usual page size explicit, and has no schema maximum, and its description says that the VTN caps it to its own maximum page size.
+A VTN SHALL support a maximum page size of at least 50 and MAY support a larger one.
+When `limit` exceeds the VTN's maximum page size, the VTN SHALL return at most its maximum and SHALL NOT reject the request.
+Clients should not take a response with fewer records than `limit` for the last page: the absence of a `next` link marks the last page.
+VEN impact:: For a client this is a feature: the constraint only loosens, and it may ask for larger pages.
+VTN impact:: A VTN whose maximum page size is below 50, or that rejects a `limit` above its maximum instead of capping it, no longer conforms.
+
+[[API-17]]
+
+==== API-17: Payload Labels
+
+Where:: `openadr3.yaml`: `components.schemas.eventPayloadDescriptor.properties.payloadLabel`, `components.schemas.reportPayloadDescriptor.properties.payloadLabel`, `components.schemas.reportDescriptor.properties.payloadLabel`; User Guide: section "payloadLabel".
+Before:: When two descriptors shared a `payloadType`, for example `USAGE` in two units, nothing told the resulting payloads apart.
+After:: All three schemas have an optional `payloadLabel` string of 1 to 128 characters, "used to disambiguate the payload type if the payloadType value is not unique".
+A BL sets `payloadLabel` on a `reportDescriptor`; the VEN repeats it as `payloadLabel` in the matching `reportPayloadDescriptor` and as `type` of the corresponding payloads.
+A client uses the label to find the descriptor and interpret the payload values.
+Impact:: A VTN stores and returns the property; when the BL uses labels, the VEN carries them into its reports.
+
+[[API-18]]
+
+==== API-18: Attributes on Events
+
+Where:: `openadr3.yaml`: `components.schemas.eventRequest.properties.attributes`.
+Change:: `eventRequest` has an optional `attributes` property, a nullable array of `valuesMap` objects with default `null`, as programs, vens, and resources already had.
+Impact:: A VTN stores and returns the property; a VEN may ignore it.
+
+[[API-19]]
+
+==== API-19: Program Lookup by Name
+
+Where:: `openadr3.yaml`: `paths./programs.get.parameters`, `components.schemas.programName`.
+Change:: `GET /programs` accepts an optional `programName` query parameter, a string of 1 to 128 characters, and returns at most the one program with that name.
+Impact:: A VTN implements the filter; clients may use it instead of listing all programs.
+
+[[API-20]]
+
+==== API-20: Curve Units
+
+Where:: `openadr3.yaml`: `components.schemas.eventPayloadDescriptor.properties.curveUnits`, `components.schemas.curveUnits`.
+Change:: `eventPayloadDescriptor` has an optional `curveUnits` object with required strings `xUnits` and `yUnits` of 1 to 128 characters, for example `VOLTS` and `KVAR`; the values are enumeration strings or private strings.
+Impact:: A VEN that processes CURVE payloads reads the units from this object; a VTN stores and returns the property.
+
+[[DEF-06]]
+
+==== DEF-06: Optional Enhanced Security Profiles
+
+Where:: Definition: sections "Enhanced Security Profiles" (with the subsections "Baseline Security Features" and "Enhanced Security Profile Definitions"), "Normative References", "Informative References", and "HTTPS/TLS".
+Before:: No such section.
+The security model of the Definition was TLS and the OAuth 2 client credential flow.
+The references [OAuth] and [Oauth2 Client Flow] were informative, and [Oauth2 Client Flow] pointed to oauth.net.
+After:: The section describes the baseline, TLS and the OAuth 2 client credential flow, and the security features it provides.
+It defines three Enhanced Security Profiles (ESP): ESP-1, mutual TLS (mTLS); ESP-2, client authentication of server signed payloads; and ESP-3, bidirectional message signing.
+For each profile it lists the threats addressed, a discussion, and the pros and cons.
+The profiles are implemented at the discretion of a VTN provider, and support is communicated to clients out of band, through an integration guide or onboarding process.
+They require out-of-band provisioning of client certificates and have no impact on API operations.
+Under ESP-1, only clients that present a certificate from an OpenADR approved CA connect to the VTN during the TLS handshake.
+New normative references are [HTTPS] (RFC 2818), [TLS] (RFC 5246), and [mTLS] (RFC 8705); [OAuth] and [Oauth2 Client Flow] become normative, and [Oauth2 Client Flow] points to section 4.4 of RFC 6749. The IBM reference on TLS is renamed [TLS-info].
+Impact:: None in the API; a VEN that connects to a VTN with ESP-1 needs a client certificate from a certificate authority that OpenADR approves.
+
+=== Other Changes
+
+[[API-21]]
+
+==== API-21: Enumerations Moved to the OpenADR 3 Schemas Repository
+
+Where:: Definition: section "Enumerations"; `openadr3.yaml`: `components.schemas.readingType`; User Guide: section "Use of Enumerations".
+Before:: The Definition held every enumeration table, and the repository carried a JSON Schema file for each enumeration.
+After:: The section points to the OpenADR 3 Schemas repository, https://github.com/oadr3-org/openadr3-schemas, and its website, https://oadr3-org.github.io/openadr3-schemas/, where the schema files can be read with HTTP GET.
+The tables and the rules stated with them, such as ISO 4217 for currencies and the condition types of conditional reporting, left with the schemas; the rule that `DIRECT_READ` is assumed if absent moved into the `readingType` description.
+The reading types and units schemas no longer carry `type` and `enum`, so they do not constrain values.
+The notifier constants stay in the Definition, and the User Guide gained a section "Use of Enumerations" with examples.
+Impact:: A VEN takes the enumerations from the published schemas; a VTN stores and returns `valuesMap` content without interpreting it.
+
+[[DEF-07]]
+
+==== DEF-07: Immutable Object IDs and Updated Modification Time
+
+Where:: Definition: section "Object Metadata".
+Before:: The section "Information Model" said that IDs for programs, events, and reports are created by the VTN when these objects are posted, and that all such IDs are unique within the VTN.
+It also said that addressable objects carry an ID and creation and modification timestamps, populated by the VTN on object creation and modification.
+The section "Object Metadata" covered POST requests only and said: "A VTN SHALL populate object representations with the above fields on object creation."
+Release 3.1.0 did not state that an `objectID` is immutable.
+After:: Addressable objects are those that a client can address through their `objectID`, as in `<VTN_baseURL>/{objects}/{objectID}`, where `{objects}` is one of programs, events, reports, subscriptions, vens, or resources.
+Client representations on POST (create) and PUT (modify) requests are not complete object representations, because clients cannot provide `objectID`, `createdDateTime`, `modificationDateTime`, and `objectType`.
+A VTN SHALL populate these fields on object creation and SHALL update `modificationDateTime` on object modification.
+The `objectID` that the VTN assigns SHALL be unique to both the VTN and the object type, and SHALL be immutable.
+The two paragraphs in "Information Model" are removed.
+VEN impact:: A VEN can rely on an `objectID` not changing and on `modificationDateTime` changing when the VTN modifies an object.
+Uniqueness is stated per VTN and object type, where release 3.1.0 said that IDs are unique within the VTN.
+VTN impact:: A VTN that changes an `objectID` or leaves `modificationDateTime` unchanged on modification no longer conforms.
+
+[[DEF-08]]
+
+==== DEF-08: Absent Arrays Default to Null
+
+Where:: Definition: section "Required and Optional Properties".
+Before:: The section said that optional fields are generally nullable and have default values of null, where no assumption can be made on what a reasonable default value might be.
+It said nothing about arrays in particular.
+After:: The default value of a nullable array property is null, which indicates that the property has no value.
+An empty array is a value in its own right and is distinct from null.
+Impact:: None in the schema; a client that reads an absent nullable array as empty, or a VTN that stores it as empty, changes its meaning.
+
+[[DEF-09]]
+
+==== DEF-09: Unique Client Identifier per VEN
+
+Where:: Definition: section "VEN Enrollment"; User Guide: section "Day Ahead Prices with Usage Report".
+Before:: The Definition said nothing about the uniqueness of the `clientID` of a VEN.
+In the User Guide, the reports example said that the report indicates the program and event it is associated with, that it includes a `clientID`, and that this value is presumably assigned to a VEN through an out-of-band registration flow.
+After:: After the list of items that a VEN MUST let a user configure, the Definition says: "The clientID is expected to be unique among the VENs configured to make requests to a given VTN."
+The sentence uses no requirement key word.
+The User Guide example says that the generated report indicates the event it is associated with, and the sentences about `clientID` are removed.
+Impact:: None in the API; the party that provisions VEN credentials is expected to give each VEN its own `clientID`.
+
+[[API-22]]
+
+==== API-22: `openadr3.yaml` Uses Named Components and a Notification Mapping
+
+Where:: `openadr3.yaml`: `components.schemas.programDescription`, `components.schemas.reportResource`, `components.schemas.objectOperation`, `components.schemas.operation`, `components.schemas.notification.properties.object.discriminator`, `info.version`, `servers`.
+Before:: The items of `programRequest.programDescriptions`, `reportRequest.resources`, and `subscriptionRequest.objectOperations` were inline schemas, and the operation enumeration `[CREATE, READ, UPDATE, DELETE]` was declared inline.
+The inline program description item declared no `type`.
+The discriminator of `notification.object` named `objectType` as its property, without a mapping.
+The file declared `1.0.0` as its `info.version`.
+The mock server entry of `servers` pointed to `https://virtserver.swaggerhub.com/OPENADR3_1/openADR3.1.0/1.0.0` on SwaggerHub.
+After:: The inline schemas are the named components `programDescription`, `reportResource`, `objectOperation`, and `operation`, with the same constraints; for the changed `required` list of `objectOperation`, see <<API-11,API-11>>.
+`programDescription` declares `type: object`, so a program description item that is not an object is invalid.
+The discriminator of `notification.object` maps `PROGRAM`, `REPORT`, `EVENT`, `SUBSCRIPTION`, `VEN`, and `RESOURCE` to the schemas `program`, `report`, `event`, `subscription`, `ven`, and `resource`.
+The file declares `1.1.0` as its `info.version`, and the mock server entry points to `https://virtserver.swaggerhub.com/OPENADR3/1.1.0` on SwaggerHub.
+Descriptions and summaries are reformatted without a change in meaning, and the description of `reportDescriptor.reportIntervals` lists its values `INTERVALS`, `SUB_INTERVALS`, and `OPEN_INTERVALS`.
+The file is checked with the Spectral `spectral:oas` ruleset and a YAML linter.
+These changes make the file the same as the copy that the reference implementation uses.
+VEN impact:: Code generated from the file gets new named types for these components, and a generated `notification` model can use the mapping to pick the object schema.
+A VEN or BL that sends a program description item that is not an object now sends invalid content.
+VTN impact:: Regenerate models; a VTN that validates requests rejects a program description item that is not an object (<<DEF-01,DEF-01>>).
+
+[[API-23]]
+
+==== API-23: Relative Dispatch Values Can Be Negative
+
+Where:: OpenADR 3 Schemas repository: definition `DISPATCH_SETPOINT_RELATIVE` in `event-interval-payloads.schema.yaml`.
+Before:: The schema file in the folder `enumerations` of release 3.1.0 required the payload value of `DISPATCH_SETPOINT_RELATIVE` to be 0 or greater, with `minimum: 0`.
+The Definition described it as "The relative change of consumption by a resource."
+After:: The constraint `minimum: 0` is removed, so any number, including a negative one, is a valid payload value.
+Impact:: A VEN that validates `DISPATCH_SETPOINT_RELATIVE` payloads against the old schema has to accept negative values; a VTN is not affected.
+
+[[API-24]]
+
+==== API-24: DIRECT_READ Listed for DEMAND Reports
+
+Where:: OpenADR 3 Schemas repository: definition `DEMAND` in `report-payloads.schema.yaml`; `openadr3.yaml`: `components.schemas.readingType`.
+Before:: The description of the `DEMAND` report type said "Reading type indicates MEAN, PEAK, FORECAST."
+The Definition section "Reading Type Enumerations" said: "DIRECT_READ is the default, if the qualifier is absent."
+The `readingType` schema did not state a default.
+After:: The description of `DEMAND` says "Reading type indicates MEAN, PEAK, FORECAST or DIRECT_READ."
+The description of `readingType` says: "If absent, DIRECT_READ is assumed."
+The rule on an absent reading type is unchanged: it moved from the Definition, which no longer holds the enumeration tables (<<API-21,API-21>>), into this description.
+Impact:: None; a VEN may report `DEMAND` with `DIRECT_READ`.
+
+=== Editorial Changes
+
+[[UG-01]]
+
+==== UG-01: Event Duration Explained and Example Corrected
+
+Change:: The User Guide explains that `event.duration` loops or truncates the event's intervals, and corrects the example duration "P12H" to "PT12H".
+Impact:: A BL that copied the example has to send "PT12H".
+
+[[DEF-10]]
+
+==== DEF-10: Requirement Key Words Follow BCP 14
+
+Change:: Key words such as MUST and MAY follow [BCP 14] and state a requirement only when they appear in capitals; in release 3.1.0 they were tied to bold text and RFC 2119.
+Impact:: None.
+
+[[DEF-11]]
+
+==== DEF-11: Version Number Separate from the Name
+
+Change:: The section "Revision" states that the 3 in OpenADR 3 is not part of the version number, the titles read "OpenADR 3 1.1.0", and the base URL, DNS-SD, and curl examples use the API version 1.1.0.
+Impact:: None.
+
+[[DEF-12]]
+
+==== DEF-12: API Definition Section Replaces Information Model and EndPoints
+
+Change:: A short section "API Definition" replaces "Information Model" and "EndPoints" and points to `openadr3.yaml` for the objects, endpoints, and scopes; the sentence on which role writes which object is removed, and the scopes still state it.
+Impact:: None.
+
+[[DEF-13]]
+
+==== DEF-13: Private Strings Agreed Between BL and VEN
+
+Change:: The BL and the VEN agree on private strings; the VTN is no longer named as a party, because it does not interpret them.
+Impact:: None.
+
+[[DEF-14]]
+
+==== DEF-14: Introductions and Reworded Definitions
+
+Change:: Both documents have an introduction for new readers and state that `openadr3.yaml` is the source of truth where they disagree with it; the terms are tables, and the definitions of BL, VEN, and VTN are reworded.
+Impact:: None.
+
+[[DEF-15]]
+
+==== DEF-15: References Point to the OpenADR Website
+
+Change:: References point to https://www.openadr.org/specification, and the reference implementation is available by request from the OpenADR Alliance.
+Impact:: None.
+
+[[DEF-16]]
+
+==== DEF-16: Hedges Removed
+
+Change:: Descriptive prose says "is supported" instead of "may be supported", and lowercase "may" becomes "can" or "might"; no requirement changed.
+Impact:: None.

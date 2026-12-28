@@ -24,9 +24,12 @@ Similarly, the specification does not distinguish between a BL and VEN client wi
 delete reports it created itself) and `delete_reports_bl` (may delete any report). The
 `delete_reports` scope is still supported as an alias for `delete_reports_ven`.
 
-In addition, we also do not provide access control on the /notifiers/mqtt endpoints. As the MQTT topic names used by openleadr-rs
-are predictable, no actual security is gained by hiding these when the user is not authorized to listen to them, and we prefer
-not to give a false impression that these topic names are unknown to adversaries.
+In addition, we also do not provide access control on most of the /notifiers/mqtt endpoints. As the
+MQTT topic names used by openleadr-rs are predictable, no actual security is gained by hiding these
+when the user is not authorized to listen to them, and we prefer not to give a false impression that
+these topic names are unknown to adversaries. The exception is /notifiers/mqtt/topics/vens/{venID}
+and the endpoints below it: their topic names contain the clientID of the VEN, so they are only
+returned to clients that may read that VEN object.
 
 ## Getting started
 
@@ -106,9 +109,9 @@ critical for security that the MQTT broker is configured to require authenticati
 access to the `programs/*`, `events/*`, `reports/*`, `vens/*`, `resources/*`, `resource_groups/*`,
 `push/programs/*`, `push/events/*`, `push/reports/*`, `push/vens/*`, `push/resources/*`, and
 `push/resource_groups/*` topics when the client is authenticated as a business logic, and only
-allows access to the `vens/{ven_id}/*` and `push/vens/{ven_id}/*` topics when the client either is
-authenticated as the owner of the ven with that ven_id, or as a business logic. Configuring such
-security is broker-specific and outside the scope of this documentation.
+allows access to the `vens/{clientID}/*` and `push/vens/{clientID}/*` topics, including all levels
+below them, when the client either is authenticated with that clientID, or as a business logic.
+Configuring such security is broker-specific and outside the scope of this documentation.
 
 When you have a properly configured broker, the server can be configured to use the broker with
 the following environment variables:

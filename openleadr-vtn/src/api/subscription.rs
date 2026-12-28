@@ -21,6 +21,7 @@ use openleadr_wire::{
         Operation, SerializationType, Subscription, SubscriptionId, SubscriptionRequest,
     },
     target::Target,
+    ven::VenId,
 };
 use paho_mqtt::QoS;
 use reqwest::StatusCode;
@@ -545,7 +546,7 @@ async fn publish_mqtt_push_by_targets(
                     })
                     .unwrap(),
                     push_notification.clone(),
-                    &format!("vens/{}/{}", ven.id, topic),
+                    &format!("{}/{topic}", ven_base_topic(client_id)),
                 )
                 .await;
             }
@@ -586,12 +587,15 @@ async fn notify_mqtt(
                     &format!("vens/{operation_str}"),
                 )
                 .await;
-                if notification.operation != Operation::Create {
+                // The VTN always stores a clientID with a VEN object
+                if notification.operation != Operation::Create
+                    && let Some(client_id) = &ven.content.client_id
+                {
                     publish_mqtt_push(
                         mqtt_state,
                         mqtt_notification,
                         mqtt_push_notification,
-                        &format!("vens/{}/{operation_str}", ven.id),
+                        &format!("{}/{operation_str}", ven_base_topic(client_id)),
                     )
                     .await;
                 }
@@ -604,13 +608,13 @@ async fn notify_mqtt(
                     &format!("resources/{operation_str}"),
                 )
                 .await;
-                // The VTN always stores a venID with a resource
-                if let Some(ven_id) = &resource.content.ven_id {
+                // The VTN always returns the clientID of the VEN with a resource
+                if let Some(client_id) = &resource.content.client_id {
                     publish_mqtt_push(
                         mqtt_state,
                         mqtt_notification.clone(),
                         mqtt_push_notification.clone(),
-                        &format!("vens/{ven_id}/resources/{operation_str}"),
+                        &format!("{}/resources/{operation_str}", ven_base_topic(client_id)),
                     )
                     .await;
                 }
@@ -795,7 +799,6 @@ pub(crate) fn mqtt_notifier() -> axum::Router<AppState> {
             "/topics/programs/{program_id}/events",
             mqtt_route_bl_by_program_id("events/program/", true),
         )
-        //
         // per-VEN routes
         .route("/topics/vens/{ven_id}", mqtt_route_by_ven_id("", "", false))
         .route(
@@ -951,6 +954,14 @@ fn mqtt_route_bl_by_program_id(
     )
 }
 
+/// The base of all topics for the VEN with this clientID.
+///
+/// Uses the clientID instead of the venID, because the broker has to restrict access to these
+/// topics to the VEN they belong to, and the token of a VEN only contains its clientID.
+fn ven_base_topic(client_id: &ClientId) -> String {
+    format!("vens/{client_id}")
+}
+
 /// `delivery` is the start of the topic, `""` or `"push/"`, and `objects` the part after the VEN.
 fn mqtt_route_by_ven_id(
     delivery: &'static str,
@@ -958,27 +969,43 @@ fn mqtt_route_by_ven_id(
     subscribe_create: bool,
 ) -> MethodRouter<AppState, Infallible> {
     axum::routing::get(
-        move |State(notifier_state): State<Arc<NotifierState>>, Path(ven_id): Path<String>| async move {
-            // We deliberately do not do access control here since these topic
-            // paths are completely predictable anyway. Therefore, doing access
-            // control can only create the false impression that hiding the
-            // names of these topics provides a level of security which is not
-            // real.
-            match &notifier_state.mqtt_state {
-                Some(mqtt_state) => {
-                    let prefix = &mqtt_state.topic_prefix;
-                    let base_topic = format!("{prefix}{delivery}vens/{ven_id}/{objects}");
-                    Ok(Json(NotifierTopicsResponse {
-                        topics: NotifierOperationsTopics {
-                            create: subscribe_create.then_some(format!("{base_topic}create")),
-                            update: format!("{base_topic}update"),
-                            delete: format!("{base_topic}delete"),
-                            all: Some(format!("{base_topic}+")),
-                        },
-                    }))
-                }
-                None => Err(AppError::NotFound),
-            }
+        move |State(notifier_state): State<Arc<NotifierState>>,
+              State(ven_source): State<Arc<dyn VenCrud>>,
+              Path(ven_id): Path<VenId>,
+              User(user): User| async move {
+            let Some(mqtt_state) = &notifier_state.mqtt_state else {
+                return Err(AppError::NotFound);
+            };
+
+            // The topics contain the clientID of the VEN, so only return them to clients that may
+            // read the VEN object
+            let ven = if user.has_scope(Scope::ReadAll) {
+                ven_source.retrieve(&ven_id, &None).await?
+            } else if user.has_scope(Scope::ReadVenObjects) {
+                ven_source
+                    .retrieve(&ven_id, &Some(user.client_id()?))
+                    .await?
+            } else {
+                return Err(AppError::Forbidden(
+                    "Missing 'read_all' or 'read_ven_objects' scope",
+                ));
+            };
+            // The VTN always stores a clientID with a VEN object
+            let client_id = ven.content.client_id.ok_or(AppError::NotFound)?;
+
+            let base_topic = format!(
+                "{}{delivery}{}/{objects}",
+                mqtt_state.topic_prefix,
+                ven_base_topic(&client_id)
+            );
+            Ok(Json(NotifierTopicsResponse {
+                topics: NotifierOperationsTopics {
+                    create: subscribe_create.then_some(format!("{base_topic}create")),
+                    update: format!("{base_topic}update"),
+                    delete: format!("{base_topic}delete"),
+                    all: Some(format!("{base_topic}+")),
+                },
+            }))
         },
     )
 }
@@ -2450,13 +2477,13 @@ mod test {
             Operation::Create,
             &[
                 "push/programs/create",
-                "push/vens/ven-1/programs/create",
-                "push/vens/ven-2/programs/create",
-                "push/vens/ven-3/programs/create",
-                "push/vens/ven-4/programs/create",
-                "push/vens/ven-has-no-targets/programs/create",
+                "push/vens/ven-1-client-id/programs/create",
+                "push/vens/ven-2-client-id/programs/create",
+                "push/vens/ven-3-client-id/programs/create",
+                "push/vens/ven-4-client-id/programs/create",
+                "push/vens/ven-has-no-targets-client-id/programs/create",
+                "push/vens/ven-100-client-id/programs/create",
                 &format!("push/programs/{}/create", program.id),
-                &format!("push/vens/{}/programs/create", ven.id),
             ],
         );
 
@@ -2487,7 +2514,7 @@ mod test {
             &[
                 "push/programs/create",
                 &format!("push/programs/{}/create", program.id),
-                &format!("push/vens/{}/programs/create", ven.id),
+                "push/vens/ven-100-client-id/programs/create",
             ],
         );
 
@@ -2514,7 +2541,7 @@ mod test {
             Operation::Create,
             &[
                 "push/resources/create",
-                &format!("push/vens/{}/resources/create", ven.id),
+                "push/vens/ven-100-client-id/resources/create",
             ],
         );
     }
@@ -2586,16 +2613,7 @@ mod test {
             .request::<Resource>(
                 Method::POST,
                 "/resources",
-                Body::from(
-                    serde_json::to_vec(&ResourceRequest {
-                        targets: vec![],
-                        resource_name: "new-resource".to_string(),
-                        ven_id: Some("ven-1".parse().unwrap()),
-                        attributes: vec![],
-                        client_id: None,
-                    })
-                    .unwrap(),
-                ),
+                Body::from(r#"{"resourceName": "new-resource", "venID": "ven-1"}"#),
             )
             .await;
         assert_eq!(status, StatusCode::CREATED);
@@ -2613,8 +2631,8 @@ mod test {
     }
 
     #[sqlx::test(fixtures("vens"))]
-    async fn reported_mqtt_topics_of_ven(db: PgPool) {
-        let server = ApiTest::new(db, "test-client", vec![Scope::ReadAll]).await;
+    async fn ven_topics_use_client_id(db: PgPool) {
+        let server = ApiTest::new(db, "ven-1-client-id", vec![Scope::ReadVenObjects]).await;
         let prefix = &server.vtn_config().mqtt_topic_prefix;
 
         for (notifier, delivery) in [("mqtt", ""), ("push-mqtt", "push/")] {
@@ -2634,7 +2652,7 @@ mod test {
                     .await;
                 assert_eq!(status, StatusCode::OK);
 
-                let base_topic = format!("{prefix}{delivery}vens/ven-1{path}");
+                let base_topic = format!("{prefix}{delivery}vens/ven-1-client-id{path}");
                 assert_eq!(
                     response.topics,
                     NotifierOperationsTopics {
@@ -2645,6 +2663,22 @@ mod test {
                     }
                 );
             }
+        }
+    }
+
+    #[sqlx::test(fixtures("vens"))]
+    async fn ven_topics_are_only_returned_to_clients_that_may_read_the_ven(db: PgPool) {
+        let path = "/notifiers/mqtt/topics/vens/ven-2/events";
+
+        for (scope, expected_status) in [
+            (Scope::ReadVenObjects, StatusCode::NOT_FOUND),
+            (Scope::ReadTargets, StatusCode::FORBIDDEN),
+        ] {
+            let server = ApiTest::new(db.clone(), "ven-1-client-id", vec![scope]).await;
+            let (status, _) = server
+                .request::<Problem>(Method::GET, path, Body::empty())
+                .await;
+            assert_eq!(status, expected_status, "{scope:?}");
         }
     }
 }
