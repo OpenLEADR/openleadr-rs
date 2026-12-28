@@ -386,7 +386,7 @@ impl PgProgramStorage {
                         )
                   )
               AND ($5::text IS NULL OR p.program_name = $5)
-            ORDER BY created_date_time DESC
+            ORDER BY p.created_date_time DESC, p.id
             OFFSET $3 LIMIT $4
             "#,
             filter_targets as _,
@@ -503,7 +503,7 @@ impl PgProgramStorage {
                   )
               )
               AND ($4::text IS NULL OR p.program_name = $4)
-            ORDER BY created_date_time DESC
+            ORDER BY p.created_date_time DESC, p.id
             OFFSET $2 LIMIT $3
             "#,
             filter.targets.as_deref() as _,

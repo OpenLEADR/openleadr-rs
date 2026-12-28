@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, State},
+    http::Uri,
 };
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -18,7 +19,7 @@ use openleadr_wire::{
 
 use crate::{
     api::{
-        AppResponse, TargetQueryParams, ValidatedJson, ValidatedQuery, subscription,
+        AppResponse, Page, TargetQueryParams, ValidatedJson, ValidatedQuery, subscription,
         subscription::NotifierState,
     },
     data_source::{EventCrud, ResourceCrud, VenCrud, VenObjectPrivacy},
@@ -28,10 +29,15 @@ use crate::{
 
 pub async fn get_all(
     State(resource_source): State<Arc<dyn ResourceCrud>>,
-    ValidatedQuery(query_params): ValidatedQuery<QueryParams>,
+    uri: Uri,
+    ValidatedQuery(mut query_params): ValidatedQuery<QueryParams>,
     User(user): User,
-) -> AppResponse<Vec<Resource>> {
+) -> Result<Page<Resource>, AppError> {
     trace!(?query_params);
+
+    // One more than requested, to know whether there is a next page
+    let limit = query_params.limit;
+    query_params.limit += 1;
 
     let resources = if user.has_scope(Scope::ReadAll) {
         resource_source.retrieve_all(&query_params, &None).await?
@@ -45,13 +51,11 @@ pub async fn get_all(
         ));
     };
 
-    trace!(
-        client_id = user.sub,
-        "retrieved {} resources",
-        resources.len()
-    );
+    let page = Page::new(resources, &uri, query_params.skip, limit);
 
-    Ok(Json(resources))
+    trace!(client_id = user.sub, "retrieved {} resources", page.len());
+
+    Ok(page)
 }
 
 pub async fn get(

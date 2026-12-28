@@ -3,6 +3,7 @@ use std::{collections::HashMap, convert::Infallible, sync::Arc};
 use axum::{
     Json,
     extract::{Path, State},
+    http::Uri,
     routing::MethodRouter,
 };
 #[cfg(feature = "websockets")]
@@ -30,7 +31,7 @@ use uuid::{ContextV7, Uuid};
 use validator::Validate;
 
 use crate::{
-    api::{AppResponse, ValidatedJson, ValidatedQuery},
+    api::{AppResponse, Page, ValidatedJson, ValidatedQuery},
     data_source::{EventCrud, SubscriptionCrud, VenCrud, VenObjectPrivacy, hide_targets},
     error::AppError,
     jwt::{Claims, Scope, User},
@@ -85,9 +86,10 @@ impl NotifierState {
 
 pub async fn get_all(
     State(subscription_source): State<Arc<dyn SubscriptionCrud>>,
-    ValidatedQuery(query_params): ValidatedQuery<QueryParams>,
+    uri: Uri,
+    ValidatedQuery(mut query_params): ValidatedQuery<QueryParams>,
     User(user): User,
-) -> AppResponse<Vec<Subscription>> {
+) -> Result<Page<Subscription>, AppError> {
     trace!(?query_params);
 
     // FIXME update retrieve_all implementation when removing this
@@ -101,7 +103,11 @@ pub async fn get_all(
         return Err(AppError::BadRequest(error));
     }
 
-    let resources = if user.has_scope(Scope::ReadAll) {
+    // One more than requested, to know whether there is a next page
+    let limit = query_params.limit;
+    query_params.limit += 1;
+
+    let subscriptions = if user.has_scope(Scope::ReadAll) {
         subscription_source
             .retrieve_all(&query_params, &None)
             .await?
@@ -115,13 +121,15 @@ pub async fn get_all(
         ));
     };
 
+    let page = Page::new(subscriptions, &uri, query_params.skip, limit);
+
     trace!(
         client_id = user.sub,
-        "retrieved {} resources",
-        resources.len()
+        "retrieved {} subscriptions",
+        page.len()
     );
 
-    Ok(Json(resources))
+    Ok(page)
 }
 
 pub async fn get(

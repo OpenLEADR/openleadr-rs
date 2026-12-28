@@ -127,7 +127,6 @@ async fn select_resource_groups(
           AND ($2::text IS NULL OR rg.resource_group_name = $2)
           AND (array_length($3::text[], 1) IS NULL OR rg.targets && $3)
           AND rg.id IN (SELECT rg_id FROM visible)
-        -- id breaks ties, so paging with OFFSET doesn't skip or repeat groups
         ORDER BY rg.created_date_time, rg.id
         OFFSET $5 LIMIT $6
         "#,
