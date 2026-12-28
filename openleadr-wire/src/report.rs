@@ -272,6 +272,70 @@ impl ValidateRange<Confidence> for Confidence {
     }
 }
 
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ReportType {
+    Reading,
+    Usage,
+    Demand,
+    Setpoint,
+    DeltaUsage,
+    Baseline,
+    OperatingState,
+    UpRegulationAvailable,
+    DownRegulationAvailable,
+    RegulationSetpoint,
+    StorageUsableCapacity,
+    StorageChargeLevel,
+    StorageMaxDischargePower,
+    StorageMaxChargePower,
+    SimpleLevel,
+    UsageForecast,
+    StorageDispatchForecast,
+    LoadShedDeltaAvailable,
+    GenerationDeltaAvailable,
+    DataQuality,
+    ImportReservationCapacity,
+    ImportReservationFee,
+    ExportReservationCapacity,
+    ExportReservationFee,
+    #[serde(untagged)]
+    Private(
+        #[serde(deserialize_with = "crate::string_within_range_inclusive::<1, 128, _>")] String,
+    ),
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ReadingType {
+    #[default]
+    DirectRead,
+    Estimated,
+    Summed,
+    Mean,
+    Peak,
+    Forecast,
+    Average,
+    #[serde(untagged)]
+    Private(String),
+}
+
+impl ReadingType {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ResourceName {
+    AggregatedReport,
+    #[serde(untagged)]
+    Private(
+        #[serde(deserialize_with = "crate::string_within_range_inclusive::<1, 128, _>")] String,
+    ),
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{
@@ -461,68 +525,4 @@ mod tests {
             expected
         );
     }
-}
-
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ReportType {
-    Reading,
-    Usage,
-    Demand,
-    Setpoint,
-    DeltaUsage,
-    Baseline,
-    OperatingState,
-    UpRegulationAvailable,
-    DownRegulationAvailable,
-    RegulationSetpoint,
-    StorageUsableCapacity,
-    StorageChargeLevel,
-    StorageMaxDischargePower,
-    StorageMaxChargePower,
-    SimpleLevel,
-    UsageForecast,
-    StorageDispatchForecast,
-    LoadShedDeltaAvailable,
-    GenerationDeltaAvailable,
-    DataQuality,
-    ImportReservationCapacity,
-    ImportReservationFee,
-    ExportReservationCapacity,
-    ExportReservationFee,
-    #[serde(untagged)]
-    Private(
-        #[serde(deserialize_with = "crate::string_within_range_inclusive::<1, 128, _>")] String,
-    ),
-}
-
-#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq, Debug)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ReadingType {
-    #[default]
-    DirectRead,
-    Estimated,
-    Summed,
-    Mean,
-    Peak,
-    Forecast,
-    Average,
-    #[serde(untagged)]
-    Private(String),
-}
-
-impl ReadingType {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ResourceName {
-    AggregatedReport,
-    #[serde(untagged)]
-    Private(
-        #[serde(deserialize_with = "crate::string_within_range_inclusive::<1, 128, _>")] String,
-    ),
 }
