@@ -159,7 +159,7 @@ impl Crud for PgReportStorage {
               AND ($2::text IS NULL OR $2 = r.event_id)
               AND ($3::text IS NULL OR $3 = r.client_name)
               AND ($4::text IS NULL OR $4 = r.client_id)
-            ORDER BY r.created_date_time DESC
+            ORDER BY r.created_date_time DESC, r.id
             OFFSET $5 LIMIT $6
             "#,
             filter.program_id.as_ref().map(|x| x.to_string()),

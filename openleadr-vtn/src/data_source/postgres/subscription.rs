@@ -175,7 +175,7 @@ impl Crud for PgSubscriptionStorage {
                     '$[*].objects[*] ? (@ == $obj)',
                     jsonb_build_object('obj', $4)
                   ))
-            ORDER BY created_date_time
+            ORDER BY created_date_time, id
             OFFSET $5 LIMIT $6
             "#,
             client_id as _,

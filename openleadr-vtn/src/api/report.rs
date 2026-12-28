@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{StatusCode, Uri},
 };
 use serde::{Deserialize, Serialize};
 use tracing::{info, instrument, trace};
@@ -19,7 +19,7 @@ use openleadr_wire::{
 
 use crate::{
     api::{
-        AppResponse, ValidatedJson, ValidatedQuery,
+        AppResponse, Page, ValidatedJson, ValidatedQuery,
         subscription::{self, NotifierState},
     },
     data_source::{EventCrud, ReportCrud, VenCrud, VenObjectPrivacy},
@@ -57,12 +57,17 @@ pub async fn mqtt_add(
     Ok(())
 }
 
-#[instrument(skip(user, report_source))]
+#[instrument(skip(user, report_source, uri))]
 pub async fn get_all(
     State(report_source): State<Arc<dyn ReportCrud>>,
-    ValidatedQuery(query_params): ValidatedQuery<QueryParams>,
+    uri: Uri,
+    ValidatedQuery(mut query_params): ValidatedQuery<QueryParams>,
     User(user): User,
-) -> AppResponse<Vec<Report>> {
+) -> Result<Page<Report>, AppError> {
+    // One more than requested, to know whether there is a next page
+    let limit = query_params.limit;
+    query_params.limit += 1;
+
     let reports = if user.has_scope(Scope::ReadAll) {
         report_source.retrieve_all(&query_params, &None).await?
     } else if user.has_scope(Scope::ReadVenObjects) {
@@ -75,9 +80,11 @@ pub async fn get_all(
         ));
     };
 
-    trace!(client_id = user.sub, "retrieved {} reports", reports.len());
+    let page = Page::new(reports, &uri, query_params.skip, limit);
 
-    Ok(Json(reports))
+    trace!(client_id = user.sub, "retrieved {} reports", page.len());
+
+    Ok(page)
 }
 
 #[instrument(skip(user, report_source))]

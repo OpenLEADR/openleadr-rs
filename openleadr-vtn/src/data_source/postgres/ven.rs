@@ -179,7 +179,7 @@ impl Crud for PgVenStorage {
             WHERE ($1::text IS NULL OR v.ven_name = $1)
               AND (array_length($2::text[], 1) IS NULL OR v.targets && $2)
               AND ($3::text IS NULL OR v.client_id = $3)
-            ORDER BY v.created_date_time DESC
+            ORDER BY v.created_date_time DESC, v.id
             OFFSET $4 LIMIT $5
             "#,
             filter.ven_name,

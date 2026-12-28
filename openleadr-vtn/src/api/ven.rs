@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, State},
+    http::Uri,
 };
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -17,7 +18,7 @@ use openleadr_wire::{
 
 use crate::{
     api::{
-        AppResponse, TargetQueryParams, ValidatedJson, ValidatedQuery,
+        AppResponse, Page, TargetQueryParams, ValidatedJson, ValidatedQuery,
         subscription::{self, NotifierState},
     },
     data_source::{EventCrud, VenCrud, VenObjectPrivacy},
@@ -27,10 +28,15 @@ use crate::{
 
 pub async fn get_all(
     State(ven_source): State<Arc<dyn VenCrud>>,
-    ValidatedQuery(query_params): ValidatedQuery<QueryParams>,
+    uri: Uri,
+    ValidatedQuery(mut query_params): ValidatedQuery<QueryParams>,
     User(user): User,
-) -> AppResponse<Vec<Ven>> {
+) -> Result<Page<Ven>, AppError> {
     trace!(?query_params);
+
+    // One more than requested, to know whether there is a next page
+    let limit = query_params.limit;
+    query_params.limit += 1;
 
     let vens = if user.has_scope(Scope::ReadAll) {
         ven_source.retrieve_all(&query_params, &None).await?
@@ -44,9 +50,11 @@ pub async fn get_all(
         ));
     };
 
-    trace!(client_id = user.sub, "retrieved {} VENs", vens.len());
+    let page = Page::new(vens, &uri, query_params.skip, limit);
 
-    Ok(Json(vens))
+    trace!(client_id = user.sub, "retrieved {} VENs", page.len());
+
+    Ok(page)
 }
 
 pub async fn get(

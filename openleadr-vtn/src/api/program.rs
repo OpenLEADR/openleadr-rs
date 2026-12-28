@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, State},
+    http::Uri,
 };
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -11,7 +12,7 @@ use validator::Validate;
 
 use crate::{
     api::{
-        AppResponse, TargetQueryParams, ValidatedJson, ValidatedQuery,
+        AppResponse, Page, TargetQueryParams, ValidatedJson, ValidatedQuery,
         subscription::{self, NotifierState},
     },
     data_source::{EventCrud, ProgramCrud, VenCrud, VenObjectPrivacy},
@@ -26,10 +27,15 @@ use openleadr_wire::{
 
 pub async fn get_all(
     State(program_source): State<Arc<dyn ProgramCrud>>,
-    ValidatedQuery(query_params): ValidatedQuery<QueryParams>,
+    uri: Uri,
+    ValidatedQuery(mut query_params): ValidatedQuery<QueryParams>,
     User(user): User,
-) -> AppResponse<Vec<Program>> {
+) -> Result<Page<Program>, AppError> {
     trace!(?query_params);
+
+    // One more than requested, to know whether there is a next page
+    let limit = query_params.limit;
+    query_params.limit += 1;
 
     let programs = if user.has_scope(Scope::ReadAll) {
         program_source.retrieve_all(&query_params, &None).await?
@@ -43,13 +49,11 @@ pub async fn get_all(
         ));
     };
 
-    trace!(
-        client_id = user.sub,
-        "retrieved {} programs",
-        programs.len()
-    );
+    let page = Page::new(programs, &uri, query_params.skip, limit);
 
-    Ok(Json(programs))
+    trace!(client_id = user.sub, "retrieved {} programs", page.len());
+
+    Ok(page)
 }
 
 pub async fn get(

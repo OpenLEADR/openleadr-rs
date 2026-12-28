@@ -443,7 +443,7 @@ impl PgEventStorage {
                             AND COALESCE(jsonb_array_length(e.nested_targets), 0) = 0
                         )
                   )
-            ORDER BY priority ASC, created_date_time DESC
+            ORDER BY e.priority ASC, e.created_date_time DESC, e.id
             OFFSET $4 LIMIT $5
             "#,
             filter.program_id.as_ref().map(|id| id.as_str()),
@@ -565,7 +565,7 @@ impl PgEventStorage {
                       WHERE ARRAY(SELECT jsonb_array_elements_text(g.target_list)) && $2
                   )
               )
-            ORDER BY priority ASC, created_date_time DESC
+            ORDER BY e.priority ASC, e.created_date_time DESC, e.id
             OFFSET $3 LIMIT $4
             "#,
             filter.program_id.as_ref().map(|id| id.as_str()),

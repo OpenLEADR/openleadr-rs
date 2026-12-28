@@ -2,16 +2,18 @@ use crate::{error::AppError, state::AppState};
 use axum::{
     Json,
     extract::{FromRequest, FromRequestParts, Request, State, rejection::JsonRejection},
-    response::IntoResponse,
+    http::{Uri, header},
+    response::{IntoResponse, Response},
 };
 use axum_extra::extract::{Query, QueryRejection};
 use openleadr_wire::target::Target;
 use reqwest::StatusCode;
 use serde::{
-    Deserialize, Deserializer,
+    Deserialize, Deserializer, Serialize,
     de::{DeserializeOwned, Error as _},
 };
 use std::{fmt::Debug, num::ParseIntError};
+use url::form_urlencoded;
 use validator::Validate;
 
 pub(crate) mod auth;
@@ -65,6 +67,49 @@ where
     match limit {
         Ok(limit) => Ok(limit.min(MAX)),
         Err(e) => Err(D::Error::custom(e)),
+    }
+}
+
+/// One page of a collection.
+///
+/// The response has a `Link` header (RFC 8288) with relation type `next` if objects remain after
+/// this page.
+pub(crate) struct Page<T> {
+    items: Vec<T>,
+    next_link: Option<String>,
+}
+
+impl<T> Page<T> {
+    /// Creates the page that starts at `skip` and has at most `limit` items.
+    ///
+    /// To detect whether there is a next page, `items` must be retrieved with a limit of `limit + 1`.
+    fn new(mut items: Vec<T>, uri: &Uri, skip: i64, limit: i64) -> Self {
+        let has_next = items.len() as i64 > limit;
+        items.truncate(limit as usize);
+
+        let next_link = has_next.then(|| {
+            let query = uri.query().unwrap_or_default().as_bytes();
+            let next_query = form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(form_urlencoded::parse(query).filter(|(key, _)| key != "skip"))
+                .append_pair("skip", &(skip + limit).to_string())
+                .finish();
+            format!(r#"<?{next_query}>; rel="next""#)
+        });
+
+        Self { items, next_link }
+    }
+
+    fn len(&self) -> usize {
+        self.items.len()
+    }
+}
+
+impl<T: Serialize> IntoResponse for Page<T> {
+    fn into_response(self) -> Response {
+        match self.next_link {
+            Some(link) => ([(header::LINK, link)], Json(self.items)).into_response(),
+            None => Json(self.items).into_response(),
+        }
     }
 }
 
@@ -127,11 +172,12 @@ pub async fn healthcheck(State(app_state): State<AppState>) -> Result<impl IntoR
 
 #[cfg(test)]
 pub mod test {
+    use super::Page;
     use crate::{VtnConfig, data_source::PostgresStorage, jwt::Scope, state::AppState};
     use axum::{
         Router,
         body::Body,
-        http::{self, Request, StatusCode, header},
+        http::{self, Request, StatusCode, Uri, header},
     };
     use http_body_util::BodyExt;
     use openleadr_wire::problem::Problem;
@@ -139,12 +185,14 @@ pub mod test {
     use serde::de::DeserializeOwned;
     use sqlx::PgPool;
     use std::{
+        collections::HashSet,
         fmt::Display,
         future::IntoFuture,
         net::{Ipv4Addr, SocketAddr},
     };
     use tokio::{net::TcpListener, task::JoinHandle};
     use tower::ServiceExt;
+    use url::Url;
 
     pub(crate) struct ApiTest {
         vtn_config: VtnConfig,
@@ -408,6 +456,131 @@ pub mod test {
                 let status = test.empty_request(Method::GET, &path).await;
                 assert_eq!(status, expected, "{path}");
             }
+        }
+    }
+
+    #[test]
+    fn next_link_keeps_other_query_parameters() {
+        let next_link = |uri: &'static str, skip| {
+            Page::new(vec![1, 2, 3], &Uri::from_static(uri), skip, 2).next_link
+        };
+
+        assert_eq!(next_link("/events", 0).unwrap(), r#"<?skip=2>; rel="next""#);
+        assert_eq!(
+            next_link(
+                "/events?targets=group-1&skip=4&targets=a%26b%3E&limit=2&programID=p",
+                4
+            )
+            .unwrap(),
+            r#"<?targets=group-1&targets=a%26b%3E&limit=2&programID=p&skip=6>; rel="next""#
+        );
+
+        let last_page = Page::new(vec![1, 2], &Uri::from_static("/events"), 0, 2);
+        assert_eq!(last_page.next_link, None);
+        assert_eq!(last_page.items, vec![1, 2]);
+    }
+
+    /// Requests `path` and follows the links to the next page until there are none.
+    /// Returns the ids of the objects on each page.
+    async fn follow_links(test: &ApiTest, path: &str) -> Vec<Vec<String>> {
+        let base = Url::parse("http://localhost").unwrap();
+        let mut next = Some(base.join(path).unwrap());
+        let mut pages = vec![];
+
+        while let Some(url) = next {
+            let request = Request::builder()
+                .uri(&url[url::Position::BeforePath..])
+                .header(header::AUTHORIZATION, format!("Bearer {}", test.token))
+                .body(Body::empty())
+                .unwrap();
+            let response = test.router.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{url}");
+
+            next = response.headers().get(header::LINK).map(|link| {
+                let target = link
+                    .to_str()
+                    .unwrap()
+                    .strip_prefix('<')
+                    .and_then(|link| link.strip_suffix(r#">; rel="next""#))
+                    .unwrap();
+                url.join(target).unwrap()
+            });
+
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let objects: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+            pages.push(
+                objects
+                    .iter()
+                    .map(|object| object["id"].as_str().unwrap().to_string())
+                    .collect(),
+            );
+        }
+
+        pages
+    }
+
+    #[sqlx::test(fixtures(
+        "users",
+        "vens",
+        "resources",
+        "resource_groups",
+        "programs",
+        "events",
+        "reports",
+        "subscriptions"
+    ))]
+    async fn following_links_returns_each_object_once(db: PgPool) {
+        let test = ApiTest::new(db, "test-client", vec![Scope::ReadAll]).await;
+
+        for endpoint in [
+            "programs",
+            "events",
+            "reports",
+            "subscriptions",
+            "vens",
+            "resources",
+            "resource_groups",
+        ] {
+            let all = follow_links(&test, &format!("/{endpoint}")).await;
+            assert_eq!(all.len(), 1, "{endpoint} should fit on one page");
+            assert!(all[0].len() > 1, "{endpoint} needs multiple objects");
+
+            let pages = follow_links(&test, &format!("/{endpoint}?limit=1")).await;
+            assert!(pages.iter().all(|page| page.len() == 1), "{endpoint}");
+            assert_eq!(pages.concat(), all[0], "{endpoint}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn links_with_equal_timestamps_and_default_limit(db: PgPool) {
+        // All rows of a single statement have the same `now()`
+        sqlx::query(
+            "INSERT INTO program (id, created_date_time, modification_date_time, program_name, targets)
+             SELECT 'program-' || i, now(), now(), 'program-' || i,
+                    CASE WHEN i <= 100 THEN ARRAY['group-1'] ELSE ARRAY['group-2'] END
+             FROM generate_series(1, 120) i",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let test = ApiTest::new(db, "test-client", vec![Scope::ReadAll]).await;
+
+        for (path, page_sizes) in [
+            ("/programs", vec![50, 50, 20]),
+            // the limit is capped
+            ("/programs?limit=100", vec![50, 50, 20]),
+            // no link when the last page is full
+            ("/programs?targets=group-1", vec![50, 50]),
+            ("/programs?skip=110", vec![10]),
+            ("/programs?skip=1000", vec![0]),
+        ] {
+            let pages = follow_links(&test, path).await;
+            let sizes: Vec<_> = pages.iter().map(Vec::len).collect();
+            assert_eq!(sizes, page_sizes, "{path}");
+
+            let unique: HashSet<_> = pages.iter().flatten().collect();
+            assert_eq!(unique.len(), sizes.iter().sum::<usize>(), "{path}");
         }
     }
 

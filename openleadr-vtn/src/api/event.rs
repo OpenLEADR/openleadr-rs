@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{StatusCode, Uri},
 };
 use serde::Deserialize;
 use tracing::{info, trace};
@@ -18,7 +18,7 @@ use openleadr_wire::{
 
 use crate::{
     api::{
-        AppResponse, TargetQueryParams, ValidatedJson, ValidatedQuery,
+        AppResponse, Page, TargetQueryParams, ValidatedJson, ValidatedQuery,
         subscription::{self, NotifierState},
     },
     data_source::{EventCrud, VenCrud, VenObjectPrivacy},
@@ -28,10 +28,16 @@ use crate::{
 
 pub async fn get_all(
     State(event_source): State<Arc<dyn EventCrud>>,
-    ValidatedQuery(query_params): ValidatedQuery<QueryParams>,
+    uri: Uri,
+    ValidatedQuery(mut query_params): ValidatedQuery<QueryParams>,
     User(user): User,
-) -> AppResponse<Vec<Event>> {
+) -> Result<Page<Event>, AppError> {
     trace!(?query_params);
+
+    // One more than requested, to know whether there is a next page
+    let limit = query_params.limit;
+    query_params.limit += 1;
+
     let events = if user.has_scope(Scope::ReadAll) {
         event_source.retrieve_all(&query_params, &None).await?
     } else if user.has_scope(Scope::ReadTargets) {
@@ -43,9 +49,12 @@ pub async fn get_all(
             "Missing 'read_all' or 'read_targets' scope",
         ));
     };
-    trace!(client_id = user.sub, "retrieved {} events", events.len());
 
-    Ok(Json(events))
+    let page = Page::new(events, &uri, query_params.skip, limit);
+
+    trace!(client_id = user.sub, "retrieved {} events", page.len());
+
+    Ok(page)
 }
 
 pub async fn get(
