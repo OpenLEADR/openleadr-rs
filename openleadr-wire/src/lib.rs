@@ -190,21 +190,13 @@ impl<'de> Deserialize<'de> for Duration {
         D: Deserializer<'de>,
     {
         let raw = String::deserialize(deserializer)?;
-
-        if !is_schema_duration(&raw) {
-            return Err(serde::de::Error::invalid_value(
-                Unexpected::Str(&raw),
-                &"an ISO 8601 duration",
-            ));
-        }
-
         let duration = raw
             .parse::<iso8601_duration::Duration>()
             .map_err(|_| "iso8601_duration::ParseDurationError")
             .map_err(serde::de::Error::custom)?;
 
-        // `iso8601_duration` stores each number in an `f32`, which overflows to infinity, and
-        // an infinite duration would be written as `inf`, which is not a valid duration.
+        // `iso8601_duration` accepts negative numbers, and stores each number in an `f32`, which
+        // overflows to infinity. Neither would be written back as a valid duration.
         let iso8601_duration::Duration {
             year,
             month,
@@ -216,72 +208,16 @@ impl<'de> Deserialize<'de> for Duration {
 
         if ![year, month, day, hour, minute, second]
             .iter()
-            .all(|value| value.is_finite())
+            .all(|value| value.is_finite() && value.is_sign_positive())
         {
             return Err(serde::de::Error::invalid_value(
                 Unexpected::Str(&raw),
-                &"a duration that fits in an f32",
+                &"a duration with finite, non-negative numbers",
             ));
         }
 
         Ok(Self(duration))
     }
-}
-
-/// Whether `s` matches the pattern of the `duration` schema of OpenADR 3, without its optional
-/// leading `-`, which `iso8601_duration` cannot parse anyway. Unlike `iso8601_duration`, the
-/// pattern only allows whole numbers, except for the seconds.
-fn is_schema_duration(s: &str) -> bool {
-    /// Checks that `part` is a list of numbers, each followed by one of `units`, in order.
-    fn has_components(mut part: &str, units: &[&[u8]], fraction_unit: Option<u8>) -> bool {
-        let mut units = units.iter();
-
-        while !part.is_empty() {
-            let bytes = part.as_bytes();
-            let mut len = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-
-            if len == 0 {
-                return false;
-            }
-
-            if let Some(fraction_unit) = fraction_unit
-                && bytes.get(len) == Some(&b'.')
-            {
-                let fraction = bytes[len + 1..]
-                    .iter()
-                    .take_while(|b| b.is_ascii_digit())
-                    .count();
-
-                if fraction == 0 || bytes.get(len + 1 + fraction) != Some(&fraction_unit) {
-                    return false;
-                }
-
-                len += 1 + fraction;
-            }
-
-            let Some(unit) = bytes.get(len) else {
-                return false;
-            };
-
-            if !units.by_ref().any(|allowed| allowed.contains(unit)) {
-                return false;
-            }
-
-            part = &part[len + 1..];
-        }
-
-        true
-    }
-
-    let Some(rest) = s.strip_prefix('P') else {
-        return false;
-    };
-    let (date, time) = rest.split_once('T').unwrap_or((rest, ""));
-    let starts_with_digit = |part: &str| part.as_bytes().first().is_some_and(u8::is_ascii_digit);
-
-    (starts_with_digit(date) || (date.is_empty() && starts_with_digit(time)))
-        && has_components(date, &[b"Y", b"M", b"DW"], None)
-        && has_components(time, &[b"H", b"M", b"S"], Some(b'S'))
 }
 
 impl Serialize for Duration {
@@ -763,6 +699,9 @@ mod tests {
             "P1W",
             "P1Y2M3DT4H5M6S",
             "PT0.5S",
+            "PT1.5H",
+            "P0.5Y",
+            "P0Y0M0DT1.5H0M0S",
             "PT36H",
             "P0Y0M0DT1H0M0S",
         ];
@@ -775,8 +714,8 @@ mod tests {
         }
 
         let invalid_durations = [
-            "P", "PT", "pt1h", "P1H", "1H", "PT-1H", "PT1.5H", "P0.5Y", "PT1,5S", "P1Y1Y", "P1M1Y",
-            "PT1H ",
+            "P", "PT", "pt1h", "P1H", "1H", "-PT1H", "PT-1H", "PT-0H", "P-1Y", "P1DT-1S", "PTinfH",
+            "PTnanH", "P1Y1Y", "P1M1Y", "PT1H ",
         ];
 
         let overflowing = [
