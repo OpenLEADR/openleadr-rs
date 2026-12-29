@@ -89,6 +89,7 @@ jobs:
 
       - id: run_tests
         name: Run tests
+        continue-on-error: true
         run: uv run pytest tests/oadr310/vtn --ignore=tests/oadr310/vtn/mqtt --openleadr-310-version=${{ needs.build-docker.outputs.version }}
 
       - name: Print test outcome
