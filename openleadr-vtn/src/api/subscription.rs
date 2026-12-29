@@ -2587,12 +2587,13 @@ mod test {
                 Method::POST,
                 "/resources",
                 Body::from(
-                    serde_json::to_vec(&ResourceRequest::BlResourceRequest(BlResourceRequest {
+                    serde_json::to_vec(&ResourceRequest {
                         targets: vec![],
                         resource_name: "new-resource".to_string(),
-                        ven_id: "ven-1".parse().unwrap(),
-                        attributes: None,
-                    }))
+                        ven_id: Some("ven-1".parse().unwrap()),
+                        attributes: vec![],
+                        client_id: None,
+                    })
                     .unwrap(),
                 ),
             )

@@ -69,7 +69,7 @@ use openleadr_wire::{
     Event, Report, Ven,
     event::EventId,
     resource::Resource,
-    resource_group::{BlResourceGroupRequest, ResourceGroup, ResourceGroupId},
+    resource_group::{ResourceGroup, ResourceGroupId, ResourceGroupRequest},
     subscription::{
         MqttNotifierAuthentication, NotifierTopicsResponse, NotifiersResponse, Operation,
     },
@@ -568,7 +568,7 @@ impl Client<BusinessLogic> {
     /// Create a new resource group at the VTN.
     pub async fn create_resource_group(
         &self,
-        resource_group: BlResourceGroupRequest,
+        resource_group: ResourceGroupRequest,
     ) -> Result<ResourceGroupClient<BusinessLogic>> {
         let resource_group = self
             .client_ref

@@ -11,7 +11,7 @@ use tracing::{info, trace};
 use validator::Validate;
 
 use openleadr_wire::{
-    resource_group::{BlResourceGroupRequest, ResourceGroup, ResourceGroupId},
+    resource_group::{ResourceGroup, ResourceGroupId, ResourceGroupRequest},
     subscription::{AnyObject, Operation},
 };
 
@@ -96,7 +96,7 @@ pub async fn add(
     State(resource_group_source): State<Arc<dyn ResourceGroupCrud>>,
     State(notifier_state): State<Arc<NotifierState>>,
     User(user): User,
-    ValidatedJson(new_resource_group): ValidatedJson<BlResourceGroupRequest>,
+    ValidatedJson(new_resource_group): ValidatedJson<ResourceGroupRequest>,
 ) -> Result<(StatusCode, Json<ResourceGroup>), AppError> {
     let resource_group = if user.has_scope(Scope::WriteVensBl) {
         resource_group_source
@@ -138,9 +138,9 @@ pub async fn edit(
     State(notifier_state): State<Arc<NotifierState>>,
     Path(id): Path<ResourceGroupId>,
     User(user): User,
-    ValidatedJson(update): ValidatedJson<BlResourceGroupRequest>,
+    ValidatedJson(update): ValidatedJson<ResourceGroupRequest>,
 ) -> AppResponse<ResourceGroup> {
-    let new_resource_group = BlResourceGroupRequest {
+    let new_resource_group = ResourceGroupRequest {
         resource_group_name: update.resource_group_name,
         targets: update.targets,
         attributes: update.attributes,
@@ -230,7 +230,7 @@ mod test {
     use axum::body::Body;
     use openleadr_wire::{
         problem::Problem,
-        resource_group::{BlResourceGroupRequest, ResourceGroup, ResourceGroupChild},
+        resource_group::{ResourceGroup, ResourceGroupChild, ResourceGroupRequest},
     };
     use reqwest::{Method, StatusCode};
     use sqlx::PgPool;
@@ -240,13 +240,13 @@ mod test {
         let test = ApiTest::new(db, "test-client", vec![Scope::ReadAll, Scope::WriteVensVen]).await;
 
         let resources = [
-            BlResourceGroupRequest {
+            ResourceGroupRequest {
                 resource_group_name: "".to_string(),
                 attributes: None,
                 targets: vec![],
                 children: vec![],
             },
-            BlResourceGroupRequest {
+            ResourceGroupRequest {
                 resource_group_name: "This is more than 128 characters long and should be \
                                 rejected This is more than \
                                 128 characters long and should be rejected asdfasd"

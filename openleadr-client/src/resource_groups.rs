@@ -1,6 +1,6 @@
 use crate::{BusinessLogic, ClientKind, ClientRef, Result};
 use chrono::{DateTime, Utc};
-use openleadr_wire::resource_group::{BlResourceGroupRequest, ResourceGroup, ResourceGroupId};
+use openleadr_wire::resource_group::{ResourceGroup, ResourceGroupId, ResourceGroupRequest};
 use std::sync::Arc;
 
 /// A client for interacting with the data in a specific resource group on the VTN.
@@ -41,14 +41,14 @@ impl<K: ClientKind> ResourceGroupClient<K> {
     }
 
     /// Read the content of the resource_group
-    pub fn content(&self) -> &BlResourceGroupRequest {
+    pub fn content(&self) -> &ResourceGroupRequest {
         &self.data.content
     }
 
     /// Modify the data of the resource_group.
     /// Make sure to call [`update`](Self::update)
     /// after your modifications to store them on the VTN.
-    pub fn content_mut(&mut self) -> &mut BlResourceGroupRequest {
+    pub fn content_mut(&mut self) -> &mut ResourceGroupRequest {
         &mut self.data.content
     }
 }

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use openleadr_wire::{
     ClientId,
-    resource_group::{BlResourceGroupRequest, ResourceGroup, ResourceGroupChild, ResourceGroupId},
+    resource_group::{ResourceGroup, ResourceGroupChild, ResourceGroupId, ResourceGroupRequest},
     target::Target,
 };
 use sqlx::{PgPool, Postgres, Transaction};
@@ -67,7 +67,7 @@ impl TryFrom<PostgresResourceGroup> for ResourceGroup {
             id: value.id.parse()?,
             created_date_time: value.created_date_time,
             modification_date_time: value.modification_date_time,
-            content: BlResourceGroupRequest {
+            content: ResourceGroupRequest {
                 resource_group_name: value.resource_group_name,
                 attributes,
                 targets: value.targets,
@@ -214,7 +214,7 @@ async fn insert_resource_group_children(
 impl Crud for PgResourceGroupStorage {
     type Type = ResourceGroup;
     type Id = ResourceGroupId;
-    type NewType = BlResourceGroupRequest;
+    type NewType = ResourceGroupRequest;
     type Error = AppError;
     type Filter = QueryParams;
     type PermissionFilter = Option<ClientId>;

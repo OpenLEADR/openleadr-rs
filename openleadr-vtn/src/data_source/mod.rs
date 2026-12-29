@@ -10,7 +10,7 @@ use openleadr_wire::{
     program::{ProgramId, ProgramRequest},
     report::{ReportId, ReportRequest},
     resource::{Resource, ResourceId, ResourceRequest},
-    resource_group::{BlResourceGroupRequest, ResourceGroup, ResourceGroupId},
+    resource_group::{ResourceGroup, ResourceGroupId, ResourceGroupRequest},
     subscription::{Subscription, SubscriptionId, SubscriptionRequest},
     target::Target,
     ven::{Ven, VenId, VenRequest},
@@ -205,7 +205,7 @@ pub trait ResourceGroupCrud:
     Crud<
         Type = ResourceGroup,
         Id = ResourceGroupId,
-        NewType = BlResourceGroupRequest,
+        NewType = ResourceGroupRequest,
         Error = AppError,
         Filter = crate::api::resource_group::QueryParams,
         PermissionFilter = Option<ClientId>,

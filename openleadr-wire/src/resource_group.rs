@@ -30,7 +30,7 @@ pub struct ResourceGroup {
 
     #[serde(flatten)]
     #[validate(nested)]
-    pub content: BlResourceGroupRequest,
+    pub content: ResourceGroupRequest,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -53,7 +53,7 @@ impl ResourceGroupChild {
 #[serde_as]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
-pub struct BlResourceGroupRequest {
+pub struct ResourceGroupRequest {
     /// A list of targets.
     #[serde(default)]
     #[serde_as(deserialize_as = "DefaultOnNull")]
@@ -102,7 +102,7 @@ impl FromStr for ResourceGroupId {
 mod test {
     use crate::{resource::ResourceId, resource_group::ResourceGroupChild};
 
-    use super::{BlResourceGroupRequest, ResourceGroup, ResourceGroupId};
+    use super::{ResourceGroup, ResourceGroupId, ResourceGroupRequest};
 
     #[test]
     fn example_roundtrip() {
@@ -134,7 +134,7 @@ mod test {
             id: ResourceGroupId("test-resource-group".parse().unwrap()),
             created_date_time: "2023-06-15T09:30:00Z".parse().unwrap(),
             modification_date_time: "2023-06-15T09:30:00Z".parse().unwrap(),
-            content: BlResourceGroupRequest {
+            content: ResourceGroupRequest {
                 attributes: None,
                 targets: vec!["resource_group_0999".parse().unwrap()],
                 resource_group_name: "RESOURCE_GROUP_0999".to_string(),
@@ -176,11 +176,11 @@ mod test {
           "targets": []
         }"#;
 
-        let parsed_bl_request = serde_json::from_str::<BlResourceGroupRequest>(bl_request).unwrap();
+        let parsed_bl_request = serde_json::from_str::<ResourceGroupRequest>(bl_request).unwrap();
 
         assert_eq!(
             parsed_bl_request,
-            BlResourceGroupRequest {
+            ResourceGroupRequest {
                 targets: vec![],
                 resource_group_name: "RESOURCE_0999".to_string(),
                 attributes: None,

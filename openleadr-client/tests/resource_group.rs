@@ -1,7 +1,7 @@
 use openleadr_client::{BusinessLogic, Client, ClientKind, ResourceGroupClient};
 use openleadr_wire::{
     resource::ResourceId,
-    resource_group::{BlResourceGroupRequest, ResourceGroupChild},
+    resource_group::{ResourceGroupChild, ResourceGroupRequest},
     target::Target,
     ven::VenRequest,
 };
@@ -12,8 +12,8 @@ use crate::common::AuthRole;
 
 mod common;
 
-fn content(name: &str, children: Vec<ResourceGroupChild>) -> BlResourceGroupRequest {
-    BlResourceGroupRequest {
+fn content(name: &str, children: Vec<ResourceGroupChild>) -> ResourceGroupRequest {
+    ResourceGroupRequest {
         targets: vec![],
         resource_group_name: name.to_string(),
         attributes: None,
