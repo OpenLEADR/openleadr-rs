@@ -68,6 +68,7 @@ pub struct EventRequest {
     #[validate(nested)]
     pub report_descriptors: Option<Vec<ReportDescriptor>>,
     /// A list of payloadDescriptor objects.
+    #[validate(nested)]
     pub payload_descriptors: Option<Vec<EventPayloadDescriptor>>,
     /// Defines default start and durations of intervals.
     pub interval_period: Option<IntervalPeriod>,
@@ -225,6 +226,7 @@ pub struct EventPayloadDescriptor {
     /// Currency of price payload.
     pub currency: Option<Currency>,
     /// Declares the unit of measurement for the x and y terms contained in a payload of type CURVE.
+    #[validate(nested)]
     pub curve_units: Option<CurveUnit>,
     /// A string used to disambiguate the payload type if the payloadType value is not unique.
     #[validate(length(min = 1, max = 128))]
