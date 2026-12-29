@@ -14,14 +14,20 @@ jobs:
     permissions:
       packages: write
       contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
       - name: Create version tag
+        id: version
         shell: bash
-        run: echo "tag=ghcr.io/openleadr/openleadr-rs:$(git show -s --format="%ct-%h" $GITHUB_SHA)" >> $GITHUB_ENV
+        run: |
+          VERSION=$(git show -s --format="%ct-%h" $GITHUB_SHA)
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag=ghcr.io/openleadr/openleadr-rs:$VERSION" >> $GITHUB_ENV
       - name: "'main' tag on main branch"
         if: github.ref == 'refs/heads/main'
         run: echo "tag=${{ env.tag }},ghcr.io/openleadr/openleadr-rs:main" >> $GITHUB_ENV
@@ -36,7 +42,7 @@ jobs:
           else
             echo "Pre-release or non-standard tag detected. Skipping 'latest'."
           fi
-          
+
           echo "tag=${TAGS}" >> $GITHUB_ENV
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v4
@@ -64,18 +70,6 @@ jobs:
       contents: read
       packages: read
     steps:
-      - name: Get docker build information
-        uses: actions/download-artifact@v8
-        id: download_docker_images
-        with:
-          pattern: '*.dockerbuild'
-
-      - name: Extract docker image SHA
-        run: |
-          gunzip ${{ steps.download_docker_images.outputs.download-path }}/*.dockerbuild --suffix .dockerbuild
-          tar -xf OpenLEADR~openleadr-rs*
-          echo sha=$(cat index.json | jq .manifests[0].digest -r) >> $GITHUB_ENV
-
       - name: Checkout ElaadNL openadr3-client
         uses: actions/checkout@v7
         with:
@@ -95,10 +89,10 @@ jobs:
 
       - id: run_tests
         name: Run tests
-        run: uv run pytest tests/oadr310/vtn --ignore=tests/oadr310/vtn/mqtt --openleadr-310-version=${{ env.sha }}
-        continue-on-error: true
+        run: uv run pytest tests/oadr310/vtn --ignore=tests/oadr310/vtn/mqtt --openleadr-310-version=${{ needs.build-docker.outputs.version }}
 
       - name: Print test outcome
+        if: ${{ !cancelled() && steps.run_tests.outcome != 'skipped' }}
         run: |
           if [ "${{ steps.run_tests.outcome }}" == "failure" ]; then
             echo "## :heavy_exclamation_mark: ElaadNL tests failed :x:" >> $GITHUB_STEP_SUMMARY
