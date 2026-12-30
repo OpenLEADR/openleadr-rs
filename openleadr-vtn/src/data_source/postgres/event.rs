@@ -660,14 +660,14 @@ mod tests {
                 report_descriptors: None,
                 payload_descriptors: None,
                 interval_period: Some(IntervalPeriod {
-                    start: "2023-06-15T09:30:00+00:00".parse().unwrap(),
+                    start: Some("2023-06-15T09:30:00+00:00".parse().unwrap()),
                     duration: Some("P0Y0M0DT1H0M0S".parse().unwrap()),
                     randomize_start: Some("P0Y0M0DT1H0M0S".parse().unwrap()),
                 }),
                 intervals: Some(vec![EventInterval {
                     id: 3,
                     interval_period: Some(IntervalPeriod {
-                        start: "2023-06-15T09:30:00+00:00".parse().unwrap(),
+                        start: Some("2023-06-15T09:30:00+00:00".parse().unwrap()),
                         duration: Some("P0Y0M0DT1H0M0S".parse().unwrap()),
                         randomize_start: Some("P0Y0M0DT1H0M0S".parse().unwrap()),
                     }),
