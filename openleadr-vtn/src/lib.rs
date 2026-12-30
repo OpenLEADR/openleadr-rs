@@ -68,6 +68,24 @@ impl VtnConfig {
                 .unwrap_or_default(),
         }
     }
+
+    /// Like [`VtnConfig::from_env`], but when MQTT is not configured in the environment, use the
+    /// test MQTT broker of `docker-compose.yml`.
+    #[cfg(any(test, feature = "live-db-test"))]
+    pub fn from_env_with_test_defaults() -> Self {
+        let mut config = Self::from_env();
+        if config.mqtt_url.is_none()
+            && config.mqtt_username.is_none()
+            && config.mqtt_password.is_none()
+        {
+            let port = std::env::var("MQTT_PORT").unwrap_or_else(|_| "1883".to_string());
+            config.mqtt_url = Some(format!("mqtt://localhost:{port}"));
+            config.mqtt_username = Some("user".to_string());
+            config.mqtt_password = Some("password".to_string());
+            config.mqtt_ingest_reports = true;
+        }
+        config
+    }
 }
 
 pub struct VtnServer {

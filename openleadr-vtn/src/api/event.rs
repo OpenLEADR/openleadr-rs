@@ -276,7 +276,10 @@ mod test {
             assert_eq!(events[events.len() - 1].content, event)
         }
 
-        (AppState::new(store, &VtnConfig::from_env()).await, events)
+        (
+            AppState::new(store, &VtnConfig::from_env_with_test_defaults()).await,
+            events,
+        )
     }
 
     async fn get_help(id: &str, token: &str, app: &mut Router) -> Response<Body> {
