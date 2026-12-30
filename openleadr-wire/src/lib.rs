@@ -65,6 +65,35 @@ pub mod serde_rfc3339 {
             )),
         }
     }
+
+    /// Variant for optional fields. Use together with `#[serde(default)]` to allow absent fields.
+    pub mod option {
+        use super::*;
+
+        pub fn serialize<S, Tz>(
+            time: &Option<DateTime<Tz>>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error>
+        where
+            S: Serializer,
+            Tz: TimeZone,
+        {
+            match time {
+                Some(time) => super::serialize(time, serializer),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<DateTime<Utc>>, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            #[derive(Deserialize)]
+            struct Wrapper(#[serde(with = "crate::serde_rfc3339")] DateTime<Utc>);
+
+            Ok(Option::<Wrapper>::deserialize(deserializer)?.map(|Wrapper(time)| time))
+        }
+    }
 }
 
 pub fn string_within_range_inclusive<'de, const MIN: usize, const MAX: usize, D>(

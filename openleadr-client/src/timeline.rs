@@ -1,7 +1,7 @@
 use std::{collections::HashSet, ops::Range};
 
 use chrono::{DateTime, Utc};
-use tracing::warn;
+use tracing::{debug, warn};
 
 use openleadr_wire::{
     Program,
@@ -66,11 +66,15 @@ impl Timeline {
     /// There is no guarantee which event will take precedence, though in the current implementation
     /// the event stored later in the `events` param will take precedence.
     ///
-    /// There must be an [`IntervalPeriod`] present on the event level,
-    /// or the individual intervals.
-    /// If both are specified, the individual period takes precedence over the one specified in the event.
-    /// If for an interval, there is no period present, and none specified in the event,
-    /// then this function will return [`None`]
+    /// The [`IntervalPeriod`] of an individual interval takes precedence over the one specified in the event.
+    /// An interval without a start of its own starts when the previous interval ends.
+    /// For the first interval, this is the start specified in the event.
+    /// If that is absent too, the start is undefined.
+    /// The interval will be ignored and this function logs at `warn` level.
+    ///
+    /// An interval that starts at [`IntervalPeriod::START_NOW`] without a duration,
+    /// neither of its own nor specified in the event, is cancelled.
+    /// It will not be part of the timeline.
     pub fn from_events(program: &Program, mut events: Vec<&EventRequest>) -> Option<Self> {
         let mut data = Self::default();
 
@@ -84,43 +88,63 @@ impl Timeline {
 
             let default_period = event.interval_period.as_ref();
 
-            let mut current_start = default_period.map(|p| p.start);
+            let mut current_start = default_period.and_then(|p| p.start);
 
             if let Some(event_intervals) = &event.intervals {
                 for event_interval in event_intervals {
-                    // use the event interval period when the interval doesn't specify one.
-                    // An absent interval duration inherits the duration of the event interval
-                    // period, while an absent `randomize_start` means no randomization.
-                    let (start, duration, randomize_start) =
-                        match event_interval.interval_period.as_ref() {
-                            Some(IntervalPeriod {
-                                start,
-                                duration,
-                                randomize_start,
-                            }) => (
-                                start,
-                                duration
-                                    .as_ref()
-                                    .or(default_period.and_then(|p| p.duration.as_ref())),
-                                randomize_start.as_ref(),
-                            ),
-                            None => (
-                                &current_start?,
-                                default_period?.duration.as_ref(),
-                                default_period?.randomize_start.as_ref(),
-                            ),
-                        };
+                    let own_period = event_interval.interval_period.as_ref();
 
-                    let range = match duration {
-                        Some(duration) => *start..*start + duration.to_chrono_at_datetime(*start),
-                        None => *start..DateTime::<Utc>::MAX_UTC,
+                    let Some(start) = own_period.and_then(|p| p.start).or(current_start) else {
+                        warn!(
+                            ?event,
+                            interval_id = event_interval.id,
+                            "skipping interval with an undefined start"
+                        );
+                        continue;
                     };
+
+                    // An absent interval duration inherits the duration of the event interval period
+                    let duration = own_period
+                        .and_then(|p| p.duration.as_ref())
+                        .or(default_period.and_then(|p| p.duration.as_ref()));
+
+                    // An absent `randomize_start` means no randomization. The one of the event
+                    // only applies when the interval has no period at all.
+                    let randomize_start = own_period
+                        .or(default_period)
+                        .and_then(|p| p.randomize_start.as_ref());
+
+                    // Nothing can follow an open-ended interval
+                    if start == DateTime::<Utc>::MAX_UTC {
+                        warn!(
+                            ?event,
+                            interval_id = event_interval.id,
+                            "skipping interval that follows an open-ended interval"
+                        );
+                        continue;
+                    }
+
+                    let end = match duration {
+                        Some(duration) => start + duration.to_chrono_at_datetime(start),
+                        None => DateTime::<Utc>::MAX_UTC,
+                    };
+                    let range = start..end;
 
                     current_start = Some(range.end);
 
+                    // An interval can be cancelled in the same way as an event
+                    if start == IntervalPeriod::START_NOW && duration.is_none() {
+                        debug!(
+                            ?event,
+                            interval_id = event_interval.id,
+                            "skipping cancelled interval"
+                        );
+                        continue;
+                    }
+
                     let interval = InternalInterval {
                         id: id as u32,
-                        randomize_start: randomize_start.map(|d| d.to_chrono_at_datetime(*start)),
+                        randomize_start: randomize_start.map(|d| d.to_chrono_at_datetime(start)),
                         value_map: event_interval.payloads.clone(),
                         priority: event.priority,
                     };
@@ -292,7 +316,7 @@ mod test {
         EventInterval {
             id: range.start as _,
             interval_period: Some(IntervalPeriod {
-                start: DateTime::UNIX_EPOCH + Duration::hours(range.start.into()),
+                start: Some(DateTime::UNIX_EPOCH + Duration::hours(range.start.into())),
                 duration: Some(openleadr_wire::Duration::hours(
                     (range.end - range.start) as _,
                 )),
@@ -436,7 +460,7 @@ mod test {
         let mut event = EventRequest::new(program.id.clone()).with_intervals(event_intervals);
 
         event.interval_period = Some(IntervalPeriod {
-            start: DateTime::UNIX_EPOCH,
+            start: Some(DateTime::UNIX_EPOCH),
             duration: Some(openleadr_wire::Duration::hours(5.)),
             randomize_start: None,
         });
@@ -468,7 +492,7 @@ mod test {
         let mut event = EventRequest::new(program.id.clone()).with_intervals(vec![EventInterval {
             id: 0,
             interval_period: Some(IntervalPeriod {
-                start,
+                start: Some(start),
                 duration: None,
                 randomize_start: None,
             }),
@@ -479,7 +503,7 @@ mod test {
         }]);
 
         event.interval_period = Some(IntervalPeriod {
-            start: DateTime::UNIX_EPOCH,
+            start: Some(DateTime::UNIX_EPOCH),
             duration: Some(openleadr_wire::Duration::hours(5.)),
             randomize_start: Some(openleadr_wire::Duration::hours(1.)),
         });
@@ -521,6 +545,156 @@ mod test {
         assert_eq!(*range, DateTime::UNIX_EPOCH..DateTime::<Utc>::MAX_UTC);
     }
 
+    /// Creates an event with one interval per entry in `intervals`, with the index as price
+    fn event_with_periods(
+        event_period: Option<IntervalPeriod>,
+        intervals: Vec<Option<IntervalPeriod>>,
+    ) -> EventRequest {
+        let intervals = intervals
+            .into_iter()
+            .enumerate()
+            .map(|(i, interval_period)| EventInterval {
+                interval_period,
+                ..event_interval_with_value(0..1, i as i64)
+            })
+            .collect();
+
+        let mut event = EventRequest::new(test_program_id()).with_intervals(intervals);
+        event.interval_period = event_period;
+        event
+    }
+
+    /// The range and price of all intervals in the timeline
+    fn ranges(events: Vec<&EventRequest>) -> Vec<(Range<DateTime<Utc>>, Value)> {
+        Timeline::from_events(&test_program("p"), events)
+            .unwrap()
+            .iter()
+            .map(|(range, interval)| (range.clone(), interval.value_map[0].values[0].clone()))
+            .collect()
+    }
+
+    fn hour(hour: i64) -> DateTime<Utc> {
+        DateTime::UNIX_EPOCH + Duration::hours(hour)
+    }
+
+    fn only_duration(hours: f32) -> IntervalPeriod {
+        IntervalPeriod {
+            duration: Some(openleadr_wire::Duration::hours(hours)),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn do_it_now_event_is_active() {
+        let event = event_with_periods(
+            Some(IntervalPeriod {
+                start: Some(IntervalPeriod::START_NOW),
+                duration: Some("P9999Y".parse().unwrap()),
+                randomize_start: None,
+            }),
+            vec![None],
+        );
+
+        let timeline = Timeline::from_events(&test_program("p"), vec![&event]).unwrap();
+        assert!(timeline.at_datetime(&Utc::now()).is_some());
+
+        // An interval that specifies its own duration is not cancelled
+        let event = event_with_periods(
+            Some(IntervalPeriod::new(IntervalPeriod::START_NOW)),
+            vec![Some(IntervalPeriod {
+                duration: Some("P9999Y".parse().unwrap()),
+                ..Default::default()
+            })],
+        );
+
+        let timeline = Timeline::from_events(&test_program("p"), vec![&event]).unwrap();
+        assert!(timeline.at_datetime(&Utc::now()).is_some());
+    }
+
+    /// Example from the section "Variable Duration Intervals" of the User Guide
+    #[test]
+    fn variable_duration_intervals() {
+        let event = event_with_periods(
+            Some(IntervalPeriod {
+                start: Some(hour(0)),
+                ..only_duration(1.)
+            }),
+            vec![None, Some(only_duration(2.))],
+        );
+
+        assert_eq!(
+            ranges(vec![&event]),
+            vec![
+                (hour(0)..hour(1), Value::Integer(0)),
+                (hour(1)..hour(3), Value::Integer(1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn cancelled_event_is_skipped() {
+        let now = || Some(IntervalPeriod::new(IntervalPeriod::START_NOW));
+        let other = test_event_content(0..10, 42);
+        let expected = vec![(hour(0)..hour(10), Value::Integer(42))];
+
+        let cancelled = event_with_periods(now(), vec![None, Some(only_duration(1.))]);
+        assert_eq!(ranges(vec![&cancelled, &other]), expected);
+
+        // cancelled through the interval instead of the event
+        let cancelled = event_with_periods(None, vec![now(), None]);
+        assert_eq!(ranges(vec![&cancelled, &other]), expected);
+    }
+
+    #[test]
+    fn undefined_start_only_skips_affected_intervals() {
+        let other = test_event_content(0..1, 42);
+
+        for event_period in [None, Some(only_duration(1.))] {
+            let event = event_with_periods(
+                event_period,
+                vec![
+                    None,
+                    Some(only_duration(1.)),
+                    Some(IntervalPeriod {
+                        start: Some(hour(5)),
+                        ..only_duration(1.)
+                    }),
+                ],
+            );
+
+            assert_eq!(
+                ranges(vec![&event, &other]),
+                vec![
+                    (hour(0)..hour(1), Value::Integer(42)),
+                    (hour(5)..hour(6), Value::Integer(2)),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn interval_without_start_follows_previous() {
+        let event = event_with_periods(
+            Some(IntervalPeriod::new(hour(0))),
+            vec![
+                Some(only_duration(1.)),
+                Some(only_duration(2.)),
+                // open-ended, so the last interval never starts
+                None,
+                Some(only_duration(1.)),
+            ],
+        );
+
+        assert_eq!(
+            ranges(vec![&event]),
+            vec![
+                (hour(0)..hour(1), Value::Integer(0)),
+                (hour(1)..hour(3), Value::Integer(1)),
+                (hour(3)..DateTime::<Utc>::MAX_UTC, Value::Integer(2)),
+            ]
+        );
+    }
+
     #[test]
     fn randomize_start_not_duplicated() {
         let event1 = test_event_content(5..10, 42).with_priority(Priority::MAX);
@@ -531,7 +705,7 @@ mod test {
             EventRequest::new(test_program_id()).with_intervals(vec![EventInterval {
                 id: range.start as _,
                 interval_period: Some(IntervalPeriod {
-                    start: DateTime::UNIX_EPOCH + Duration::hours(range.start.into()),
+                    start: Some(DateTime::UNIX_EPOCH + Duration::hours(range.start.into())),
                     duration: Some(openleadr_wire::Duration::hours(
                         (range.end - range.start) as _,
                     )),
