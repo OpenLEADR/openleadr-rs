@@ -749,22 +749,22 @@ pub(crate) fn mqtt_notifier() -> axum::Router<AppState> {
         )
         //
         // per-VEN routes
-        .route("/topics/vens/{ven_id}", mqtt_route_by_ven_id("", false))
+        .route("/topics/vens/{ven_id}", mqtt_route_by_ven_id("", "", false))
         .route(
             "/topics/vens/{ven_id}/events",
-            mqtt_route_by_ven_id("events/", true),
+            mqtt_route_by_ven_id("", "events/", true),
         )
         .route(
             "/topics/vens/{ven_id}/programs",
-            mqtt_route_by_ven_id("programs/", true),
+            mqtt_route_by_ven_id("", "programs/", true),
         )
         .route(
             "/topics/vens/{ven_id}/resources",
-            mqtt_route_by_ven_id("resources/", true),
+            mqtt_route_by_ven_id("", "resources/", true),
         )
         .route(
             "/topics/vens/{ven_id}/resource_groups",
-            mqtt_route_by_ven_id("resource_groups/", true),
+            mqtt_route_by_ven_id("", "resource_groups/", true),
         )
 }
 
@@ -798,23 +798,23 @@ pub(crate) fn push_mqtt_notifier() -> axum::Router<AppState> {
         // per-VEN routes
         .route(
             "/topics/vens/{ven_id}",
-            mqtt_route_by_ven_id("push/", false),
+            mqtt_route_by_ven_id("push/", "", false),
         )
         .route(
             "/topics/vens/{ven_id}/events",
-            mqtt_route_by_ven_id("push/events/", true),
+            mqtt_route_by_ven_id("push/", "events/", true),
         )
         .route(
             "/topics/vens/{ven_id}/programs",
-            mqtt_route_by_ven_id("push/programs/", true),
+            mqtt_route_by_ven_id("push/", "programs/", true),
         )
         .route(
             "/topics/vens/{ven_id}/resources",
-            mqtt_route_by_ven_id("push/resources/", true),
+            mqtt_route_by_ven_id("push/", "resources/", true),
         )
         .route(
             "/topics/vens/{ven_id}/resource_groups",
-            mqtt_route_by_ven_id("push/resource_groups/", true),
+            mqtt_route_by_ven_id("push/", "resource_groups/", true),
         )
 }
 
@@ -903,8 +903,10 @@ fn mqtt_route_bl_by_program_id(
     )
 }
 
+/// `delivery` is the start of the topic, `""` or `"push/"`, and `objects` the part after the VEN.
 fn mqtt_route_by_ven_id(
-    base_topic: &'static str,
+    delivery: &'static str,
+    objects: &'static str,
     subscribe_create: bool,
 ) -> MethodRouter<AppState, Infallible> {
     axum::routing::get(
@@ -917,13 +919,13 @@ fn mqtt_route_by_ven_id(
             match &notifier_state.mqtt_state {
                 Some(mqtt_state) => {
                     let prefix = &mqtt_state.topic_prefix;
+                    let base_topic = format!("{prefix}{delivery}vens/{ven_id}/{objects}");
                     Ok(Json(NotifierTopicsResponse {
                         topics: NotifierOperationsTopics {
-                            create: subscribe_create
-                                .then_some(format!("{prefix}{base_topic}vens/{ven_id}/create")),
-                            update: format!("{prefix}{base_topic}vens/{ven_id}/update"),
-                            delete: format!("{prefix}{base_topic}vens/{ven_id}/delete"),
-                            all: Some(format!("{prefix}{base_topic}vens/{ven_id}/+")),
+                            create: subscribe_create.then_some(format!("{base_topic}create")),
+                            update: format!("{base_topic}update"),
+                            delete: format!("{base_topic}delete"),
+                            all: Some(format!("{base_topic}+")),
                         },
                     }))
                 }
@@ -953,8 +955,9 @@ mod test {
         resource::{BlResourceRequest, Resource, ResourceRequest},
         resource_group::ResourceGroupId,
         subscription::{
-            AnyObject, MqttPushNotification, Notification, NotificationMechanism, Operation,
-            Subscription, SubscriptionObjectOperation, SubscriptionRequest,
+            AnyObject, MqttPushNotification, Notification, NotificationMechanism,
+            NotifierOperationsTopics, NotifierTopicsResponse, Operation, Subscription,
+            SubscriptionObjectOperation, SubscriptionRequest,
         },
         target::Target,
         ven::{BlVenRequest, VenId, VenRequest},
@@ -2185,5 +2188,133 @@ mod test {
                 &format!("push/vens/{}/resources/create", ven.id),
             ],
         );
+    }
+
+    #[sqlx::test(fixtures("vens"))]
+    async fn ven_notifications_are_published_to_reported_mqtt_topics(db: PgPool) {
+        let server = ApiTest::new(
+            db,
+            "test-client",
+            vec![
+                Scope::WritePrograms,
+                Scope::WriteEvents,
+                Scope::WriteVensBl,
+                Scope::ReadAll,
+            ],
+        )
+        .await;
+
+        let vtn_config = server.vtn_config();
+        let mqtt_client = paho_mqtt::AsyncClient::new(paho_mqtt::CreateOptions::new()).unwrap();
+        mqtt_client
+            .connect(
+                paho_mqtt::ConnectOptionsBuilder::new()
+                    .server_uris(&[&vtn_config.mqtt_url.as_ref().unwrap()])
+                    .user_name(vtn_config.mqtt_username.as_ref().unwrap())
+                    .password(vtn_config.mqtt_password.as_ref().unwrap().as_bytes())
+                    .finalize(),
+            )
+            .await
+            .unwrap();
+        let mqtt_rx = mqtt_client.start_consuming();
+
+        let mut expected_topics = BTreeSet::new();
+        for notifier in ["mqtt", "push-mqtt"] {
+            for objects in ["programs", "events", "resources"] {
+                let (status, response) = server
+                    .request::<NotifierTopicsResponse>(
+                        Method::GET,
+                        &format!("/notifiers/{notifier}/topics/vens/ven-1/{objects}"),
+                        Body::empty(),
+                    )
+                    .await;
+                assert_eq!(status, StatusCode::OK);
+                mqtt_client
+                    .subscribe(response.topics.all.unwrap(), QoS::ExactlyOnce)
+                    .await
+                    .unwrap();
+                expected_topics.insert(response.topics.create.unwrap());
+            }
+        }
+
+        let (status, program) = server
+            .request::<Program>(
+                Method::POST,
+                "/programs",
+                Body::from(serde_json::to_vec(&ProgramRequest::new("new-program")).unwrap()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, _) = server
+            .request::<Event>(
+                Method::POST,
+                "/events",
+                Body::from(serde_json::to_vec(&EventRequest::new(program.id)).unwrap()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, _) = server
+            .request::<Resource>(
+                Method::POST,
+                "/resources",
+                Body::from(
+                    serde_json::to_vec(&ResourceRequest::BlResourceRequest(BlResourceRequest {
+                        targets: vec![],
+                        resource_name: "new-resource".to_string(),
+                        ven_id: "ven-1".parse().unwrap(),
+                        attributes: None,
+                    }))
+                    .unwrap(),
+                ),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+
+        while !expected_topics.is_empty() {
+            let msg = mqtt_rx
+                .recv_timeout(Duration::from_millis(500))
+                .unwrap_or_else(|_| panic!("no notification on {expected_topics:?}"))
+                .unwrap();
+            assert!(
+                expected_topics.remove(msg.topic()),
+                "unexpected message {msg:?}"
+            );
+        }
+    }
+
+    #[sqlx::test(fixtures("vens"))]
+    async fn reported_mqtt_topics_of_ven(db: PgPool) {
+        let server = ApiTest::new(db, "test-client", vec![Scope::ReadAll]).await;
+        let prefix = &server.vtn_config().mqtt_topic_prefix;
+
+        for (notifier, delivery) in [("mqtt", ""), ("push-mqtt", "push/")] {
+            for (path, has_create) in [
+                ("", false),
+                ("/events", true),
+                ("/programs", true),
+                ("/resources", true),
+                ("/resource_groups", true),
+            ] {
+                let (status, response) = server
+                    .request::<NotifierTopicsResponse>(
+                        Method::GET,
+                        &format!("/notifiers/{notifier}/topics/vens/ven-1{path}"),
+                        Body::empty(),
+                    )
+                    .await;
+                assert_eq!(status, StatusCode::OK);
+
+                let base_topic = format!("{prefix}{delivery}vens/ven-1{path}");
+                assert_eq!(
+                    response.topics,
+                    NotifierOperationsTopics {
+                        create: has_create.then_some(format!("{base_topic}/create")),
+                        update: format!("{base_topic}/update"),
+                        delete: format!("{base_topic}/delete"),
+                        all: Some(format!("{base_topic}/+")),
+                    }
+                );
+            }
+        }
     }
 }
